@@ -209,6 +209,15 @@ erledigt = Table(  # einmalige Vorgänge (Erinnerungsmails, importierte Pläne),
     Column("am", DateTime(timezone=True), nullable=False),
 )
 
+mail_offen = Table(  # Mails, die der Mailserver nicht annehmen konnte – die Wartung versucht es einen Tag lang erneut
+    "mail_offen", meta,
+    Column("id", Integer, primary_key=True),
+    Column("an", JSON, nullable=False),
+    Column("betreff", Text, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("am", DateTime(timezone=True), nullable=False),
+)
+
 vertretung = Table(  # Vertretungsanfrage bei Krankheit (vertretung.py): eine Schicht, für die Ersatz gesucht wird
     "vertretung", meta,
     Column("id", Integer, primary_key=True),
@@ -355,6 +364,10 @@ def einmal(conn, schluessel):
         return False
     conn.execute(insert(erledigt).values(schluessel=schluessel[:200], am=now_utc()))
     return True
+
+
+def mail_vormerken(conn, an, betreff, text):
+    conn.execute(insert(mail_offen).values(an=list(an), betreff=betreff, text=text, am=now_utc()))
 
 
 def log(conn, wer, aktion, **details):

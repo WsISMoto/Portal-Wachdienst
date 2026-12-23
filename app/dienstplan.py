@@ -19,7 +19,8 @@ log = logging.getLogger("portal.dienstplan")
 LOCK_NAME, DATA_NAME, AENDER_DIR = "sperre.json", "daten.json", "aenderungen"
 PORTAL = "Portal"   # Kennung in sperre.json und aenderungen/ – Dienstplan Wachdienst erkennt das Portal daran
 
-_cache = {"daten": None, "etag": None, "zeit": 0.0}
+_cache = {"daten": None, "etag": None, "zeit": 0.0, "fehler": 0.0}   # fehler: letzter vergeblicher Versuch
+PAUSE_NACH_FEHLER = 60   # s ohne neuen Versuch, solange noch kein Plan geladen ist (sonst max_alter)
 _lock = threading.Lock()
 
 
@@ -31,22 +32,32 @@ def laden(max_alter=300):
     """daten.json (zwischengespeichert, höchstens max_alter Sekunden alt). None, wenn nicht erreichbar."""
     if not nextcloud.aktiv():
         return _cache["daten"]
+
+    def reicht():
+        jetzt, da = time.time(), _cache["daten"] is not None
+        return (da and jetzt - _cache["zeit"] < max_alter
+                or jetzt - _cache["fehler"] < (max_alter if da else min(max_alter, PAUSE_NACH_FEHLER)))
+    if reicht():   # ohne Sperre: wartet nicht, während ein anderer Aufruf auf die Nextcloud wartet
+        return _cache["daten"]
     with _lock:
-        if _cache["daten"] is not None and time.time() - _cache["zeit"] < max_alter:
+        if reicht():
             return _cache["daten"]
         try:
             st, body, etag = nextcloud.datei_lesen(_pfad(DATA_NAME), _cache["etag"])
             if st == 200:
                 _cache.update(daten=json.loads(body.decode("utf-8")), etag=etag)
-            _cache["zeit"] = time.time()
-        except Exception as e:
+            elif st != 304:
+                raise OSError(f"HTTP {st}")
+            _cache.update(zeit=time.time(), fehler=0.0)
+        except Exception as e:   # nach einem Fehler Pause, sonst wartet jede Anfrage erneut bis zu 20 s
+            _cache["fehler"] = time.time()
             log.warning("Dienstplan nicht lesbar: %s", e)
         return _cache["daten"]
 
 
 def setze_testdaten(daten):
     """Für Tests und den Probebetrieb ohne Nextcloud."""
-    _cache.update(daten=daten, etag=None, zeit=time.time())
+    _cache.update(daten=daten, etag=None, zeit=time.time(), fehler=0.0)
 
 
 def _zeiten(daten, monat_key):
@@ -178,8 +189,10 @@ def abwesenheit_eintragen(emp_id, code, von, bis, absenz=True):
             if daten is None:
                 return f"Dienstplan: daten.json nicht lesbar (HTTP {st})"
             if absenz:   # absenz=False: nur den Plan-Eintrag setzen (z. B. übernommener offener Dienst)
-                daten.setdefault("absences", []).append({"id": uuid.uuid4().hex[:8], "emp": emp_id, "code": code,
-                                                         "von": von.isoformat(), "bis": bis.isoformat()})
+                neu = {"emp": emp_id, "code": code, "von": von.isoformat(), "bis": bis.isoformat()}
+                liste = daten.setdefault("absences", [])
+                if not any(all(a.get(k) == v for k, v in neu.items()) for a in liste):   # erneuter Versuch: nicht doppelt
+                    liste.append({"id": uuid.uuid4().hex[:8], **neu})
             d = von
             while d <= bis:
                 daten.setdefault("plans", {}).setdefault(f"{d.year}-{d.month:02d}", {}) \
@@ -193,7 +206,9 @@ def abwesenheit_eintragen(emp_id, code, von, bis, absenz=True):
             if info and info.get("host") == PORTAL:
                 nextcloud.datei_loeschen(_pfad(LOCK_NAME))
     # Ein PC bearbeitet gerade den Plan → Änderungen je Tag ablegen
-    daten = laden(0) or {}
+    daten = laden(0)
+    if not daten:   # ohne Plan wäre „alt“ geraten, und der PC würde die Änderung verwerfen
+        return "Dienstplan: daten.json nicht lesbar"
     d, n = von, 0
     # der PC trägt damit auch den Zeitraum unter „Abwesenheiten“ ein (einmal je id)
     antrag = {"absenz": {"id": uuid.uuid4().hex[:8], "von": von.isoformat(), "bis": bis.isoformat()}} if absenz else {}

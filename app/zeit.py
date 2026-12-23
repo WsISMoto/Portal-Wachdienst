@@ -19,6 +19,7 @@ def _minute(t):
     return t.replace(second=0, microsecond=0)
 
 
+OFFEN_HOECHSTENS = dt.timedelta(hours=24)     # wie logik.MAX_SCHICHT_STUNDEN: länger offen = Ausstempeln vergessen
 BEREIT = ("bereit_start", "bereit_ende")     # Bereitschaft – zählt als Arbeitszeit, wird aber getrennt ausgewiesen
 
 
@@ -65,6 +66,7 @@ def schichten(buchungen):
                 cur["hinweise"].append("Kommen ohne vorheriges Gehen")
                 bereit_zu(t)
                 cur["ende"] = None
+                cur["ohne_gehen"] = True
                 out.append(cur)
             cur = {"start": t, "ende": None, "pausen": [], "bereit": [], "buchungen": [b], "hinweise": []}
             continue
@@ -126,9 +128,12 @@ def leer():
 
 
 def auswerten(s, jetzt=None):
-    """Minuten einer Schicht gesamt und je Kalendertag. Offene Schicht/Pause zählt bis jetzt."""
+    """Minuten einer Schicht gesamt und je Kalendertag. Die laufende Schicht/Pause zählt bis jetzt; eine vergessene
+    (danach neu eingestempelt oder seit über 24 h offen) zählt 0, bis das Gehen nachgetragen ist."""
     jetzt = _minute(jetzt or dt.datetime.now(dt.timezone.utc))
     ende = s["ende"] or max(jetzt, s["start"])
+    if not s["ende"] and (s.get("ohne_gehen") or ende - s["start"] > OFFEN_HOECHSTENS):
+        ende = s["start"]
     pausen = [(a, b or ende) for a, b in s["pausen"]]
     bereit = [(a, b or ende) for a, b in s.get("bereit", [])]
     ohne = ohne_zuschlag(s, ende)

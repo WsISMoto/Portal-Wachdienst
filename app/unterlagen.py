@@ -61,7 +61,13 @@ def ist_gesperrt(ma, tag=None):
 def _pdf(inhalt):
     from pypdf import PdfReader
     try:
-        return PdfReader(io.BytesIO(inhalt))
+        r = PdfReader(io.BytesIO(inhalt))
+        if r.is_encrypted and not r.decrypt(""):   # nur Druck-/Kopierschutz: lässt sich ohne Passwort öffnen
+            raise UnterlagenFehler("Das PDF ist mit einem Passwort geschützt")
+        list(r.pages)   # beschädigte Dateien fallen erst hier auf
+        return r
+    except UnterlagenFehler:
+        raise
     except Exception:
         raise UnterlagenFehler("Die Datei ist kein lesbares PDF")
 

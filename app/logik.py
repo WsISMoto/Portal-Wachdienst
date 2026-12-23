@@ -191,7 +191,7 @@ def monatszeile(conn, ma, jahr, monat, daten=None):
         for h in s["hinweise"]:
             k = h.split(":")[0].split(" (")[0]
             hinweise[k] = hinweise.get(k, 0) + 1
-        if s["ende"] is None and s["start"] < now_utc() - dt.timedelta(hours=16):
+        if s["ende"] is None and (s.get("ohne_gehen") or s["start"] < now_utc() - dt.timedelta(hours=16)):
             hinweise["vergessen auszustempeln"] = hinweise.get("vergessen auszustempeln", 0) + 1
     return {"ma_id": ma["id"], "name": ma["name"], "personalnr": ma["personalnr"], "ist": summe["arbeit"],
             "soll": soll, "soll_quelle": quelle, "saldo": summe["arbeit"] - soll if quelle != "unbekannt" else None,
@@ -334,8 +334,13 @@ def schicht_loeschen(conn, ma, ids, grund, wer, quelle="korrektur"):
 
 
 def schicht_setzen(conn, ma, kommen, gehen, ersetzt, grund, wer, quelle="korrektur"):
-    """Schicht nachtragen oder ändern: alte Buchungen stornieren (mit Grund), Kommen + Gehen neu buchen."""
+    """Schicht nachtragen oder ändern: alte Buchungen stornieren (mit Grund), Kommen + Gehen neu buchen.
+    Vollständige Pausen innerhalb der neuen Zeiten bleiben stehen (sonst würden sie als Arbeitszeit bezahlt)."""
     alt = schicht_pruefen(conn, ma["id"], kommen, gehen, ersetzt)
+    folge = sorted(alt, key=lambda b: (b["zeit"], b["id"]))
+    pausen = {b["id"] for a, e in zip(folge, folge[1:]) if (a["art"], e["art"]) == ("pause_start", "pause_ende")
+              and kommen < a["zeit"] and e["zeit"] <= gehen for b in (a, e)}
+    alt = [b for b in alt if b["id"] not in pausen]
     jetzt = now_utc()
     for b in alt:
         conn.execute(update(buchung).where(buchung.c.id == b["id"]).values(storniert=True,

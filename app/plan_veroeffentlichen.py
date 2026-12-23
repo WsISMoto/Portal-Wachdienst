@@ -18,7 +18,7 @@ from xml.sax.saxutils import escape
 from sqlalchemy import select
 
 from . import config, dienstplan, mail, nextcloud
-from .db import einmal, erledigt, konto, log, mitarbeiter
+from .db import einmal, erledigt, konto, log, mail_vormerken, mitarbeiter
 from .feiertage import feiertage
 
 L = logging.getLogger("portal.veroeffentlichen")
@@ -211,6 +211,7 @@ def mails_senden(conn, daten):
         ids = {e["id"] for e in daten.get("employees", []) if (daten.get("plans") or {}).get(key, {}).get(e["id"])}
         mas = conn.execute(select(mitarbeiter.c.id, mitarbeiter.c.name, mitarbeiter.c.dienstplan_id)
                            .where(mitarbeiter.c.aktiv.is_not(False))).all()
+        weg = False
         for ma_id, name, dp_id in mas:
             if dp_id not in ids:
                 continue
@@ -218,13 +219,20 @@ def mails_senden(conn, daten):
                 konto.c.ma_id == ma_id, konto.c.aktiv.is_not(False), konto.c.email.is_not(None)))]
             if not an:
                 continue
+            betreff = f"Dienstplan {MONATE[m - 1]} {y} ist veröffentlicht"
+            text = (f"Hallo {name},\n\nder Dienstplan für {MONATE[m - 1]} {y} ist da. Du findest ihn im "
+                    f"{config.FIRMA}-Portal unter „Unterlagen“ (als PDF) und in der Übersicht:\n\n"
+                    f"{config.BASE_URL}/\n\nViele Grüße")
+            if weg:   # Mailserver ist schon ausgefallen: nicht für jeden erneut warten
+                mail_vormerken(conn, an, betreff, text)
+                continue
             try:
-                mail.senden(an, f"Dienstplan {MONATE[m - 1]} {y} ist veröffentlicht",
-                            f"Hallo {name},\n\nder Dienstplan für {MONATE[m - 1]} {y} ist da. Du findest ihn im "
-                            f"{config.FIRMA}-Portal unter „Unterlagen“ (als PDF) und in der Übersicht:\n\n"
-                            f"{config.BASE_URL}/\n\nViele Grüße")
+                mail.senden(an, betreff, text)
                 gesendet += 1
             except Exception as e:
                 L.warning("Mail an %s: %s", name, e)
+                weg = mail.server_weg(e)
+                if mail.spaeter(e):
+                    mail_vormerken(conn, an, betreff, text)
         log(conn, "system", "dienstplan_mails", monat=key, anzahl=gesendet)
     return gesendet

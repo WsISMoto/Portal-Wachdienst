@@ -49,6 +49,22 @@ def tipp(fehler):
     return ""
 
 
+def server_weg(e):
+    """Der Mailserver ist gerade nicht erreichbar oder nimmt nichts an – trifft jede Mail, also später erneut versuchen."""
+    if isinstance(e, smtplib.SMTPAuthenticationError):
+        return True
+    if isinstance(e, smtplib.SMTPResponseException):
+        return e.smtp_code < 500
+    return isinstance(e, OSError) and not isinstance(e, (smtplib.SMTPRecipientsRefused, smtplib.SMTPNotSupportedError))
+
+
+def spaeter(e):
+    """Lohnt ein neuer Versuch? Nicht bei endgültig abgelehnten Empfängern oder Mails."""
+    if isinstance(e, smtplib.SMTPRecipientsRefused):
+        return any(code < 500 for code, _ in e.recipients.values())
+    return server_weg(e)
+
+
 def senden(empfaenger, betreff, text, anhaenge=()):
     """Schickt eine Text-Mail an alle Empfänger (BCC untereinander nicht sichtbar). Blockiert – im Thread aufrufen.
     anhaenge = [(Dateiname, Bytes, „haupt/unter“)]."""

@@ -22,8 +22,8 @@ from starlette.staticfiles import StaticFiles
 from . import (ablage, arbeitszeit, brett, config, dienstplan, export, konten, logik, mail, nextcloud, plan_veroeffentlichen,
                offene_dienste, soll_ist, unterlagen, urlaub, urlaub_aenderung, unterweisung,
                vertretung, zeit)
-from .db import (antrag, as_utc, buchung, dokument, dokument_abruf, engine, konto, log, mitarbeiter, mitteilung_anhang,
-                 monatsabschluss, nachtrag, now_utc, protokoll, urlaub_eintrag, vertretung_antwort)
+from .db import (antrag, as_utc, buchung, dokument, dokument_abruf, einmal, engine, erledigt, konto, log, mail_offen,
+                 mail_vormerken, mitarbeiter, mitteilung_anhang, monatsabschluss, nachtrag, now_utc, protokoll, urlaub_eintrag, vertretung_antwort)
 from .logik import ARTEN, Fehler, art_text
 from .schutz import Schutz
 
@@ -573,11 +573,54 @@ async def antrag_au_nachreichen(request, u):
 
 # ----------------------------------------------------------------- Vertretungsanfrage bei Krankheit
 def _mails_senden(mails):
-    for an, betreff, text in mails:
+    """Was der Mailserver gerade nicht annimmt, wird vorgemerkt (_mails_nachsenden)."""
+    offen = []
+    for i, (an, betreff, text) in enumerate(mails):
         try:
             mail.senden(an, betreff, text)
         except Exception as e:
-            L.warning("Vertretung-Mail: %s", e)
+            L.warning("Mail „%s“: %s", betreff, e)
+            if mail.server_weg(e):   # nicht für jede weitere Mail erneut warten
+                offen += mails[i:]
+                break
+            if mail.spaeter(e):
+                offen.append((an, betreff, text))
+    if offen:
+        with engine().begin() as conn:
+            for m in offen:
+                mail_vormerken(conn, *m)
+
+
+def _mails_nachsenden():
+    if not mail.aktiv():
+        return
+    with engine().begin() as conn:
+        n = conn.execute(delete(mail_offen).where(mail_offen.c.am < now_utc() - dt.timedelta(days=1))).rowcount
+        rows = conn.execute(select(mail_offen).order_by(mail_offen.c.id)).mappings().all()
+    if n:
+        L.warning("%d Mail(s) nach einem Tag vergeblicher Versuche verworfen", n)
+    for r in rows:
+        try:
+            mail.senden(r["an"], r["betreff"], r["text"])
+        except Exception as e:
+            if mail.server_weg(e):
+                return
+            if mail.spaeter(e):
+                continue
+            L.warning("Mail „%s“ endgültig abgelehnt: %s", r["betreff"], e)
+        with engine().begin() as conn:
+            conn.execute(delete(mail_offen).where(mail_offen.c.id == r["id"]))
+
+
+def _erinnern(an, betreff, text):
+    """Erinnerungsmail → (erledigt, gesendet, Server weg). Nicht erledigt = beim nächsten Wartungslauf erneut versuchen."""
+    if not an or not mail.aktiv():
+        return True, False, False
+    try:
+        return True, mail.senden(an, betreff, text), False
+    except Exception as e:
+        L.warning("Mail „%s“: %s", betreff, e)
+        return not mail.spaeter(e), False, mail.server_weg(e)
 
 
 def _vertretung_antrag(ma_id, von, bis):
@@ -634,7 +677,7 @@ async def l_dienst_meldung(request, u):
         status, info = await asyncio.to_thread(offene_dienste.entscheiden, conn, mid, ok, u.get("name") or u.get("benutzer") or "")
         log(conn, u["id"], "dienst_" + ("bestaetigt" if ok else "abgelehnt"), id=mid)
         mails = offene_dienste.mails_fuer(conn, info)
-    _mails_senden(mails)
+    asyncio.create_task(im_hintergrund(_mails_senden, mails))
     return JSONResponse({"ok": True, "status": status})
 
 
@@ -935,12 +978,20 @@ async def l_schicht(request, u):
     return JSONResponse({"ok": True, "ids": neu})
 
 
-def _antrag_umsetzen(aid):
-    """Kalender + Dienstplan + Benachrichtigung (läuft im Hintergrund)."""
+def _dienstplan_erledigt(status):
+    return bool(status) and "Fehler" not in status.split(KALENDER_FEHLER)[0] and "nicht lesbar" not in status
+
+
+KALENDER_FEHLER = " · Kalender: Fehler"
+
+
+def _antrag_uebertragen(aid):
+    """Genehmigte Abwesenheit in Kalender und Dienstplan eintragen. Was schon geklappt hat, bleibt beim erneuten Versuch
+    unangetastet (die Planung kann den Tag inzwischen geändert haben). → True, wenn alles übertragen ist."""
     with engine().begin() as conn:
         a = conn.execute(select(antrag).where(antrag.c.id == aid)).mappings().first()
         ma = ma_laden(conn, a["ma_id"])
-        werte = {}
+        werte, status, kalender = {}, a["dienstplan_status"] or "", ""
         if a["status"] in ("genehmigt", "kenntnis") and nextcloud.aktiv():
             # Im Team-Kalender steht bei Krankheit/Sonstigem nur „Abwesend“
             titel = f"{ma['name']}: " + (art_text(a["art"]) + (" (genehmigt)" if a["art"] == "urlaub" else "")
@@ -950,13 +1001,58 @@ def _antrag_umsetzen(aid):
                                                                 a["von"], a["bis"])
             except Exception as e:
                 L.warning("Kalender: %s", e)
-            try:
-                werte["dienstplan_status"] = dienstplan.abwesenheit_eintragen(
-                    ma["dienstplan_id"], config.DIENSTPLAN_CODES.get(a["art"]), a["von"], a["bis"])
-            except Exception as e:
-                werte["dienstplan_status"] = f"Dienstplan: Fehler ({e})"
-        if werte:
+                kalender = KALENDER_FEHLER
+            status = status.split(KALENDER_FEHLER)[0]
+            if not _dienstplan_erledigt(status):
+                try:
+                    status = dienstplan.abwesenheit_eintragen(
+                        ma["dienstplan_id"], config.DIENSTPLAN_CODES.get(a["art"]), a["von"], a["bis"])
+                except Exception as e:
+                    L.warning("Dienstplan: %s", e)
+                    status = f"Dienstplan: Fehler ({e})"
+            werte["dienstplan_status"] = status[:200 - len(kalender)] + kalender   # Spalte fasst 200 Zeichen
             conn.execute(update(antrag).where(antrag.c.id == aid).values(**werte))
+    return not kalender and (not werte or _dienstplan_erledigt(status))
+
+
+def _leitung_melden(schluessel, betreff, text):
+    """Einmalige Mail an die Leitung über etwas, das im Hintergrund nicht geklappt hat."""
+    with engine().begin() as conn:
+        an = leitung_emails(conn)
+        if not an or not mail.aktiv() or not einmal(conn, schluessel):
+            return
+    _mails_senden([(an, f"{config.FIRMA}-Portal: {betreff}", text)])
+
+
+def _antraege_nachholen():
+    """Fehlgeschlagene Übertragungen der letzten 7 Tage erneut versuchen; klappt es nach einer Stunde noch nicht, erfährt
+    es die Leitung. Nur bei ausdrücklichem Fehler – ältere Anträge ohne Status bleiben unberührt."""
+    if not nextcloud.aktiv():
+        return
+    jetzt = now_utc()
+    with engine().connect() as conn:
+        rows = conn.execute(select(antrag, mitarbeiter.c.name).join(mitarbeiter, mitarbeiter.c.id == antrag.c.ma_id).where(
+            antrag.c.status.in_(("genehmigt", "kenntnis")), antrag.c.bis >= unterlagen.heute(),
+            antrag.c.entschieden_am >= jetzt - dt.timedelta(days=7),
+            or_(antrag.c.dienstplan_status.like("%Fehler%"), antrag.c.dienstplan_status.like("%nicht lesbar%")))
+        ).mappings().all()
+    for a in rows:
+        if _antrag_uebertragen(a["id"]) or as_utc(a["entschieden_am"]) > jetzt - dt.timedelta(hours=1):
+            continue
+        with engine().connect() as conn:
+            stand = conn.execute(select(antrag.c.dienstplan_status).where(antrag.c.id == a["id"])).scalar()
+        _leitung_melden(f"antrag-uebertragung:{a['id']}", "Abwesenheit nicht übertragen",
+                        f"Die Abwesenheit von {a['name']} ({a['von']:%d.%m.} – {a['bis']:%d.%m.%Y}) konnte noch nicht in "
+                        f"Kalender und Dienstplan eingetragen werden:\n{stand}\n\nDas Portal versucht es 7 Tage lang "
+                        f"weiter. Bitte prüfen und notfalls von Hand eintragen.")
+
+
+def _antrag_umsetzen(aid):
+    """Kalender + Dienstplan + Benachrichtigung (läuft im Hintergrund)."""
+    _antrag_uebertragen(aid)
+    with engine().connect() as conn:
+        a = conn.execute(select(antrag).where(antrag.c.id == aid)).mappings().first()
+        ma = ma_laden(conn, a["ma_id"])
         an = ma_emails(conn, ma["id"])
         rest = urlaub.konto(conn, ma, a["von"].year)["rest"] if a["art"] == "urlaub" else None
     txt = {"genehmigt": "genehmigt", "abgelehnt": "abgelehnt"}.get(a["status"])
@@ -1358,6 +1454,34 @@ def _abschluss_hochladen(j, m, rows):
         for ma in mas:
             nextcloud.datei_hochladen(f"{ordner}/{export._dateiname(ma['name'])}_{j}-{m:02d}.pdf",
                                       export.monats_pdf(conn, ma, j, m, z[ma["id"]]), "application/pdf")
+    with engine().begin() as conn:
+        conn.execute(delete(erledigt).where(erledigt.c.schluessel == f"{ABSCHLUSS_OFFEN}nextcloud:{j}-{m:02d}"))
+
+
+ABSCHLUSS_OFFEN = "abschluss-offen:"   # steht in „erledigt“, bis die Dateien des Monatsabschlusses abgelegt sind
+
+
+def _abschluss_nachholen():
+    """Beim Monatsabschluss nicht abgelegte Dateien nachholen (Nextcloud weg, Server neu gestartet)."""
+    jetzt = now_utc()
+    with engine().connect() as conn:
+        offen = conn.execute(select(erledigt).where(erledigt.c.schluessel.like(ABSCHLUSS_OFFEN + "%"),
+                                                    erledigt.c.am < jetzt - dt.timedelta(minutes=10))).mappings().all()
+    for o in offen:   # 10 min Abstand: der erste Versuch direkt nach dem Abschluss läuft evtl. noch
+        ziel, monat = o["schluessel"].removeprefix(ABSCHLUSS_OFFEN).split(":")
+        j, m = (int(x) for x in monat.split("-"))
+        with engine().connect() as conn:
+            rows = conn.execute(select(monatsabschluss.c.ergebnis).where(monatsabschluss.c.monat == monat)).scalar() or []
+        try:
+            (_abschluss_hochladen if ziel == "nextcloud" else _nachweise_ablegen)(j, m, rows)
+        except Exception as e:
+            L.warning("Monatsabschluss %s (%s): %s", monat, ziel, e)
+            if as_utc(o["am"]) < jetzt - dt.timedelta(hours=1):
+                was = "die Lohn-Dateien und PDFs in der Nextcloud" if ziel == "nextcloud" else \
+                    "die Arbeitszeitnachweise unter „Unterlagen“"
+                _leitung_melden(f"abschluss-fehler:{ziel}:{monat}", f"Monatsabschluss {m:02d}/{j} unvollständig",
+                                f"Der Monat {m:02d}/{j} ist abgeschlossen, aber {was} fehlen noch. Das Portal versucht es "
+                                f"weiter.\n\nFehler: {e}")
 
 
 @braucht_login(leitung=True)
@@ -1374,6 +1498,9 @@ async def l_abschluss(request, u):
         if offen and not request.query_params.get("trotzdem"):
             raise Fehler("Noch offene Schichten (nicht ausgestempelt): " + ", ".join(offen))
         conn.execute(insert(monatsabschluss).values(monat=f"{j}-{m:02d}", am=now_utc(), von=u["name"], ergebnis=rows))
+        for ziel, an in (("nextcloud", nextcloud.aktiv()), ("nachweise", ablage.aktiv())):
+            if an:
+                einmal(conn, f"{ABSCHLUSS_OFFEN}{ziel}:{j}-{m:02d}")
         log(conn, u["id"], "monat_abgeschlossen", monat=f"{j}-{m:02d}")
     if nextcloud.aktiv():
         asyncio.create_task(im_hintergrund(_abschluss_hochladen, j, m, rows))
@@ -1385,6 +1512,9 @@ async def l_abschluss(request, u):
 def _nachweise_ablegen(j, m, rows):
     """Arbeitszeitnachweis (Monats-PDF) je Mitarbeiter unter „Meine Unterlagen“ ablegen."""
     with engine().begin() as conn:
+        if not conn.execute(delete(erledigt).where(
+                erledigt.c.schluessel == f"{ABSCHLUSS_OFFEN}nachweise:{j}-{m:02d}")).rowcount:
+            return   # schon abgelegt
         z = {r["ma_id"]: r for r in rows}
         mas = conn.execute(select(mitarbeiter).where(mitarbeiter.c.id.in_(list(z)))).mappings().all()
         for ma in mas:
@@ -1425,8 +1555,11 @@ async def l_protokoll(request, u):
 
 
 async def info(request):
+    u = benutzer(request)
+    if u and u["zugriff_bis"]:
+        u["zugriff_bis"] = u["zugriff_bis"].isoformat()
     return JSONResponse({"version": config.APP_VERSION, "nacht": [config.NACHT_VON, config.NACHT_BIS],
-                         "user": benutzer(request), "dev": config.DEV_LOGIN})
+                         "user": u, "dev": config.DEV_LOGIN})
 
 
 # ----------------------------------------------------------------- Unterlagen (Mitarbeiter)
@@ -2124,20 +2257,18 @@ def _wartung():
             grenze = (ende + dt.timedelta(minutes=config.ERINNERUNG_NACH_MIN)) if ende else \
                 start["zeit"] + dt.timedelta(hours=11)
             if jetzt >= grenze:
-                an = ma_emails(conn, ma["id"])
-                ok = False
-                if an and mail.aktiv():
-                    try:
-                        ok = mail.senden(an, f"{config.FIRMA}-Portal: Hast du vergessen auszustempeln?",
-                                         f"Hallo {ma['name']},\n\ndu bist seit {lokal:%d.%m. %H:%M} Uhr eingestempelt."
-                                         f"\n\nAusstempeln: {config.BASE_URL}/\n\nFalls du pünktlich zum Dienstende gegangen bist, "
-                                         f"übernimmt dieser Link die Dienstplan-Zeit sofort (ohne Bestätigung): "
-                                         f"{config.BASE_URL}/?plan=gehen\n\nSonst trage bitte im Portal unter "
-                                         f"„Mein Monat“ → „Ändern“ die richtige Zeit ein (die Leitung bestätigt sie).")
-                    except Exception as e:
-                        L.warning("Erinnerung per Mail: %s", e)
-                conn.execute(insert(erinnerung).values(buchung_id=start["id"], am=jetzt))
-                log(conn, "system", "erinnerung", ma=ma["id"], gesendet=ok)
+                fertig, ok, weg = _erinnern(
+                    ma_emails(conn, ma["id"]), f"{config.FIRMA}-Portal: Hast du vergessen auszustempeln?",
+                    f"Hallo {ma['name']},\n\ndu bist seit {lokal:%d.%m. %H:%M} Uhr eingestempelt."
+                    f"\n\nAusstempeln: {config.BASE_URL}/\n\nFalls du pünktlich zum Dienstende gegangen bist, "
+                    f"übernimmt dieser Link die Dienstplan-Zeit sofort (ohne Bestätigung): "
+                    f"{config.BASE_URL}/?plan=gehen\n\nSonst trage bitte im Portal unter "
+                    f"„Mein Monat“ → „Ändern“ die richtige Zeit ein (die Leitung bestätigt sie).")
+                if fertig:
+                    conn.execute(insert(erinnerung).values(buchung_id=start["id"], am=jetzt))
+                    log(conn, "system", "erinnerung", ma=ma["id"], gesendet=ok)
+                if weg:
+                    break
         # Standortdaten nach Frist löschen
         frist = jetzt - dt.timedelta(days=config.STANDORT_LOESCHEN_NACH_TAGEN)
         conn.execute(update(buchung).where(buchung.c.zeit < frist, buchung.c.lat.is_not(None))
@@ -2146,6 +2277,11 @@ def _wartung():
     _austritt_erinnern()
     _urlaub_erinnern()
     _eingaenge()
+    for nachholen in (_mails_nachsenden, _antraege_nachholen, _abschluss_nachholen):
+        try:
+            nachholen()
+        except Exception as e:
+            L.warning("%s: %s", nachholen.__name__, e)
     try:   # Unterweisung: vergessene Zeiten beenden, an offene erinnern
         with engine().begin() as conn:
             unterweisung.leerlauf_beenden(conn)
@@ -2202,7 +2338,6 @@ def export_termine(h):
 
 def _export_auto(h=None):
     """Lohn-Export zu festen Terminen in die Nextcloud und/oder per Mail (je Termin einmal)."""
-    from .db import einmal
     ziel_nc, ziel_mail = nextcloud.aktiv(), bool(config.EXPORT_AUTO_MAIL) and mail.aktiv()
     if not (ziel_nc or ziel_mail):
         return
@@ -2231,7 +2366,6 @@ def _export_auto(h=None):
 def _stempel_erinnern(daten):
     """Mail, wenn zu einem geplanten Dienst 10 Min nach Beginn (ERINNERUNG_KOMMEN_MIN) noch niemand eingestempelt ist.
     Ausstempeln vergessen: siehe _wartung. Je Dienst nur eine Mail (Tabelle erledigt)."""
-    from .db import erledigt
     if not daten or not mail.aktiv():
         return
     jetzt = now_utc()
@@ -2255,24 +2389,21 @@ def _stempel_erinnern(daten):
                 if schon or logik.zustand(logik.letzte_buchung(conn, ma["id"])) != "aus" \
                         or logik.abwesenheit_heute(conn, ma["id"], heute):
                     continue   # ist schon da (auch noch vom Vortag), oder abwesend
-                an = ma_emails(conn, ma["id"])
-                ok = False
-                if an:
-                    try:
-                        ok = mail.senden(an, f"{config.FIRMA}-Portal: Stempeln vergessen?",
-                                         f"Hallo {ma['name']},\n\nlaut Dienstplan hat dein Dienst um {e['start']:%H:%M} Uhr "
-                                         f"begonnen, du bist aber nicht eingestempelt.\n\nMit der Dienstplan-Zeit "
-                                         f"({e['start']:%H:%M} Uhr) einstempeln – gilt sofort, ohne Bestätigung:\n"
-                                         f"{config.BASE_URL}/?plan=kommen\n\nOder normal stempeln: {config.BASE_URL}/")
-                    except Exception as ex:
-                        L.warning("Erinnerung Einstempeln per Mail: %s", ex)
-                conn.execute(insert(erledigt).values(schluessel=key, am=jetzt))
-                log(conn, "system", "erinnerung_kommen", ma=ma["id"], gesendet=ok)
+                fertig, ok, weg = _erinnern(
+                    ma_emails(conn, ma["id"]), f"{config.FIRMA}-Portal: Stempeln vergessen?",
+                    f"Hallo {ma['name']},\n\nlaut Dienstplan hat dein Dienst um {e['start']:%H:%M} Uhr "
+                    f"begonnen, du bist aber nicht eingestempelt.\n\nMit der Dienstplan-Zeit "
+                    f"({e['start']:%H:%M} Uhr) einstempeln – gilt sofort, ohne Bestätigung:\n"
+                    f"{config.BASE_URL}/?plan=kommen\n\nOder normal stempeln: {config.BASE_URL}/")
+                if weg:
+                    return
+                if fertig:
+                    conn.execute(insert(erledigt).values(schluessel=key, am=jetzt))
+                    log(conn, "system", "erinnerung_kommen", ma=ma["id"], gesendet=ok)
 
 
 def _austritt_erinnern():
     """Mails an Ausgeschiedene: beim Austritt, 30 und 7 Tage vor dem Zugriffsende (je einmal)."""
-    from .db import einmal
     if not mail.aktiv():
         return
     h = unterlagen.heute()
@@ -2284,7 +2415,8 @@ def _austritt_erinnern():
                 continue
             rest = (ma["zugriff_bis"] - h).days
             stufe = "austritt" if rest > 30 else "30" if rest > 7 else "7"
-            if not einmal(conn, f"austritt:{ma['id']}:{ma['zugriff_bis']}:{stufe}"):
+            key = f"austritt:{ma['id']}:{ma['zugriff_bis']}:{stufe}"
+            if conn.execute(select(erledigt.c.schluessel).where(erledigt.c.schluessel == key)).first():
                 continue
             an = unterlagen.mail_adressen(conn, ma["id"], privat_zuerst=True)
             if not an:
@@ -2293,17 +2425,17 @@ def _austritt_erinnern():
                     f"{ma['zugriff_bis']:%d.%m.%Y}. Bis dahin kannst du unter „Unterlagen“ deine Lohnabrechnungen "
                     f"und Dokumente ansehen und mit „Alle Unterlagen als ZIP herunterladen“ sichern.\n\n"
                     f"{config.BASE_URL}/\n\nDanach ist keine Anmeldung mehr möglich.")
-            try:
-                mail.senden(an, f"{config.FIRMA}-Portal: Dein Zugang endet am {ma['zugriff_bis']:%d.%m.%Y}", text)
-                log(conn, "system", "austritt_erinnerung", ma=ma["id"], stufe=stufe)
-            except Exception as e:
-                L.warning("Austritt-Mail %s: %s", ma["name"], e)
+            fertig, ok, weg = _erinnern(an, f"{config.FIRMA}-Portal: Dein Zugang endet am {ma['zugriff_bis']:%d.%m.%Y}", text)
+            if weg:
+                return
+            if fertig:
+                einmal(conn, key)
+                log(conn, "system", "austritt_erinnerung", ma=ma["id"], stufe=stufe, gesendet=ok)
 
 
 def _urlaub_erinnern():
     """Mails an Mitarbeiter mit Resturlaub: ab 01.10. („bis Jahresende nehmen“) und ab 01.03. (Übertrag verfällt am
     31.03.) – je einmal im Jahr. Im Portal steht derselbe Hinweis dauerhaft auf der Startseite."""
-    from .db import einmal
     if not mail.aktiv():
         return
     h = dt.datetime.now(TZ).date()
@@ -2320,15 +2452,16 @@ def _urlaub_erinnern():
             stufe = "maerz" if h.month == 3 else "oktober"
             if (stufe == "maerz") != (k["uebertrag_offen"] > 0):
                 continue
-            an = ma_emails(conn, ma["id"])
-            if not an or not einmal(conn, f"urlaub:{ma['id']}:{h.year}:{stufe}"):
+            an, key = ma_emails(conn, ma["id"]), f"urlaub:{ma['id']}:{h.year}:{stufe}"
+            if not an or conn.execute(select(erledigt.c.schluessel).where(erledigt.c.schluessel == key)).first():
                 continue
-            try:
-                mail.senden(an, f"{config.FIRMA}-Portal: Dein Resturlaub",
-                            f"Hallo {ma['name']},\n\n{k['hinweis']}\n\nUrlaub beantragen: {config.BASE_URL}/")
-                log(conn, "system", "urlaub_erinnerung", ma=ma["id"], stufe=stufe, rest=k["rest"])
-            except Exception as e:
-                L.warning("Urlaub-Mail %s: %s", ma["name"], e)
+            fertig, ok, weg = _erinnern(an, f"{config.FIRMA}-Portal: Dein Resturlaub",
+                                        f"Hallo {ma['name']},\n\n{k['hinweis']}\n\nUrlaub beantragen: {config.BASE_URL}/")
+            if weg:
+                return
+            if fertig:
+                einmal(conn, key)
+                log(conn, "system", "urlaub_erinnerung", ma=ma["id"], stufe=stufe, rest=k["rest"], gesendet=ok)
 
 
 async def wartung_schleife():

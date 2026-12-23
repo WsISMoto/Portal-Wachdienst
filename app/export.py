@@ -163,6 +163,10 @@ def export_dateien(conn, jahr, monat, zeilen):
                                             (config.EXPORT_SPALTEN_SCHICHT, SPALTEN_SCHICHT)) for k in auswahl if k not in spalten]
     if unbekannt:
         hinweise.append("Unbekannte Spalten in der .env (weggelassen): " + ", ".join(unbekannt))
+    offen = [z["name"] for z in zeilen if any("vergessen" in h for h in z.get("hinweise") or [])]
+    if offen:
+        hinweise.append("Nicht ausgestempelt – diese Schichten zählen 0 Stunden, bis das Gehen nachgetragen ist:\r\n"
+                        + "\r\n".join(offen))
     if hinweise:
         out.append(("HINWEIS.txt", ("\r\n\r\n".join(hinweise) + "\r\n").encode("utf-8-sig")))
     return out
