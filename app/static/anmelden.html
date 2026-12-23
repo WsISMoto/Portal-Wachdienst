@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1F4E79">
+<title>Portal Wachdienst Anmeldung</title>
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  main { max-width: 420px; margin: 24px auto; padding: 0 16px 40px; }
+  .logo { display: block; width: 64px; height: 64px; margin: 8px auto 14px; }
+  #code { letter-spacing: .3em; font-size: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+  .fehlertext { color: var(--rot); font-size: 14px; min-height: 20px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="kopf"><h1>Portal Wachdienst</h1></div>
+<main>
+  <img class="logo" src="/static/icon.svg" alt="">
+  <form class="karte" id="f" autocomplete="on">
+    <h2>Anmelden</h2>
+    <label for="benutzer">Benutzername oder E-Mail</label>
+    <input id="benutzer" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <label for="passwort">Passwort</label>
+    <input id="passwort" name="password" type="password" autocomplete="current-password" required>
+    <label for="code">Code aus der Authenticator-App</label>
+    <input id="code" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" required placeholder="123456">
+    <button id="los" style="margin-top:16px;width:100%">Anmelden</button>
+    <div class="fehlertext" id="fehler" role="alert"></div>
+    <p class="klein">Noch keinen Zugang, Passwort vergessen oder neues Handy? Die Leitung schickt dir einen neuen Einrichtungslink.</p>
+    <p class="klein versteckt" id="dev"><a href="/auth/dev">Testanmeldung (DEV_LOGIN)</a></p>
+  </form>
+  <p class="klein" style="text-align:center"><a href="/datenschutz">Datenschutzerklärung</a></p>
+</main>
+<script>
+const ziel = new URLSearchParams(location.search).get("ziel") || "/";
+document.getElementById("f").onsubmit = async ev => {
+  ev.preventDefault();
+  const btn = document.getElementById("los"), fe = document.getElementById("fehler");
+  btn.disabled = true; fe.textContent = "";
+  try {
+    const r = await fetch("/api/anmelden", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+      body: JSON.stringify({ benutzer: document.getElementById("benutzer").value, passwort: document.getElementById("passwort").value, code: document.getElementById("code").value, ziel }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.fehler || "Anmeldung fehlgeschlagen");
+    location.href = d.ziel || "/";
+  } catch (e) {
+    fe.textContent = e.message;
+    document.getElementById("code").value = "";
+    document.getElementById("code").focus();
+  } finally { btn.disabled = false; }
+};
+fetch("/api/info").then(r => r.json()).then(d => { if (d.dev) document.getElementById("dev").classList.remove("versteckt"); }).catch(() => {});
+</script>
+</body>
+</html>

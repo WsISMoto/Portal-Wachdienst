@@ -1,0 +1,67 @@
+# Portal Wachdienst – Linux-Server mit Docker, ausführlich in INSTALLATION.md
+#   1. Ordner hochladen, z. B. nach ~/portal-wachdienst
+#   2. cp .env.example .env  und ausfüllen
+#   3. docker compose up -d --build
+# Update: neue Dateien hochladen, dann wieder  docker compose up -d --build
+
+name: portal-wachdienst
+
+services:
+  app:
+    build: .
+    image: portal-wachdienst:latest
+    container_name: portal-wachdienst-app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://portal:${DB_PASSWORD}@db:5432/portal
+      UNTERLAGEN_ORDNER: /srv/unterlagen
+    volumes:
+      - ./daten/unterlagen:/srv/unterlagen   # Lohnabrechnungen & Co., verschlüsselt
+    logging:                 # Server-Protokoll (mit IP-Adressen) begrenzen – siehe Datenschutzerklärung
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    ports:
+      - "${PORT_BINDUNG:-127.0.0.1}:8085:8085"   # nur für den HTTPS-Proxy erreichbar, nie direkt ins Internet
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:16-alpine
+    container_name: portal-wachdienst-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: portal
+      POSTGRES_USER: portal
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: Europe/Berlin
+    volumes:
+      - ./daten/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U portal -d portal"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # kein Port nach außen – die Datenbank ist nur für die App erreichbar
+
+  sicherung:
+    image: postgres:16-alpine
+    container_name: portal-wachdienst-sicherung
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: portal
+      PGPASSWORD: ${DB_PASSWORD}
+      PGDATABASE: portal
+      SICHERUNG_TAGE: ${SICHERUNG_TAGE:-30}
+      SICHERUNG_UHRZEIT: ${SICHERUNG_UHRZEIT:-02:30}
+      TZ: Europe/Berlin
+    volumes:
+      - ./sicherung:/sicherung
+      - ./daten/unterlagen:/unterlagen:ro
+      - ./werkzeuge/sicherung.sh:/sicherung.sh:ro
+    entrypoint: ["sh", "/sicherung.sh"]
+    depends_on:
+      db:
+        condition: service_healthy

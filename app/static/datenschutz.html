@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1F4E79">
+<title>Portal Wachdienst Datenschutz</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  main { max-width: 780px; margin: 18px auto; padding: 0 16px 40px; }
+  h3 { font-size: 16px; margin: 22px 0 6px; color: var(--blau-hell); }
+  h4 { font-size: 15px; margin: 14px 0 4px; }
+  p, li { font-size: 15px; }
+  table { margin: 6px 0 10px; }
+  td { font-size: 14px; }
+  mark { background: #FFF3B0; color: #5A4500; padding: 0 3px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="kopf"><h1>Portal Wachdienst · Datenschutz</h1><a href="/">Zurück</a></div>
+<main>
+<!--
+  Diese Seite wird vom Portal ausgefüllt: die Platzhalter in doppelten geschweiften Klammern kommen aus der .env
+  (Abschnitt „Datenschutzerklärung“).
+  Gelb markierte Stellen = dort fehlt noch ein Eintrag in der .env.
+-->
+<div class="karte">
+  <h2>Datenschutzerklärung für das Mitarbeiterportal</h2>
+  <p class="klein">Information nach Art. 13 DSGVO für Beschäftigte · Stand: {{DATENSCHUTZ_STAND}}</p>
+
+  <p>Mit diesem Hinweis informieren wir dich darüber, welche personenbezogenen Daten wir im Portal verarbeiten,
+  wofür, auf welcher Rechtsgrundlage, wie lange und welche Rechte du hast.</p>
+
+  <h3>1. Verantwortlicher</h3>
+  <p>{{FIRMA_NAME}}<br>{{FIRMA_ANSCHRIFT}}<br>
+  Vertreten durch: {{FIRMA_VERTRETER}}<br>
+  Telefon: {{FIRMA_TELEFON}} · E-Mail: {{DATENSCHUTZ_EMAIL}}</p>
+
+  <h3>2. Datenschutzbeauftragter</h3>
+  <p>{{DATENSCHUTZBEAUFTRAGTER}}</p>
+
+  <h3>3. Wofür wir das Portal nutzen und welche Daten wir verarbeiten</h3>
+
+  <h4>a) Zugang und Anmeldung</h4>
+  <p>Name, Benutzername, dienstliche und (freiwillig) private E-Mail-Adresse, Rolle, Passwort (nur als
+  verschlüsselter Prüfwert, nicht lesbar), Schlüssel für die Zwei-Faktor-Anmeldung, Zeitpunkt der letzten Anmeldung,
+  fehlgeschlagene Anmeldeversuche.<br>
+  <i>Zweck:</i> sichere Anmeldung, Schutz vor unbefugtem Zugriff.<br>
+  <i>Rechtsgrundlage:</i> Art. 6 Abs. 1 lit. b DSGVO (Durchführung des Arbeitsverhältnisses) und Art. 32 DSGVO
+  (Sicherheit der Verarbeitung).</p>
+
+  <h4>b) Arbeitszeiterfassung</h4>
+  <p>Zeitpunkte von Kommen, Pause und Gehen, daraus berechnete Arbeits-, Pausen-, Nacht-, Sonn- und Feiertagszeiten,
+  Korrekturen durch die Leitung mit Begründung.<br>
+  <i>Zweck:</i> gesetzliche Pflicht zur Arbeitszeiterfassung, Einhaltung von Pausen und Ruhezeiten, Lohnabrechnung
+  einschließlich Zuschlägen.<br>
+  <i>Rechtsgrundlage:</i> Art. 6 Abs. 1 lit. c DSGVO i. V. m. § 16 Abs. 2 Arbeitszeitgesetz und § 3 Abs. 2 Nr. 1
+  Arbeitsschutzgesetz sowie Art. 6 Abs. 1 lit. b DSGVO (Lohnabrechnung).</p>
+
+  <h4>c) Standort beim Stempeln</h4>
+  <p>Bei jedem Stempeln (Kommen, Pause, Gehen) wird <b>einmalig</b> der Standort deines Handys gespeichert:
+  Koordinaten, Genauigkeit und – falls ermittelt – die Adresse. Es findet <b>keine laufende Ortung</b> statt, auch
+  nicht während der Schicht. Die Leitung kann den gespeicherten Punkt auf einer Karte (OpenStreetMap) ansehen.<br>
+  <i>Zweck:</i> Nachweis, dass die Arbeitszeit am jeweiligen Einsatzort erbracht wurde (gegenüber unseren
+  Auftraggebern im Bewachungsgewerbe), Zuordnung der Zeiten zu Objekten, Vermeidung von Missbrauch der Zeiterfassung.<br>
+  <i>Rechtsgrundlage:</i> Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einer nachweisbaren, objektbezogenen
+  Zeiterfassung){{BETRIEBSVEREINBARUNG}}.<br>
+  Das Stempeln in der Web-App ist nur mit Standort möglich. Ist das im Einzelfall nicht möglich (z. B. kein
+  GPS-Empfang), melde dich bei der Leitung – sie trägt die Zeit nach. Du siehst die Stempelorte deiner eigenen Buchungen unter „Mein Monat“. Der Standort wird nach
+  <b>{{STANDORT_TAGE}} Tagen</b> automatisch gelöscht, die Zeiten bleiben erhalten.</p>
+
+  <h4>d) Anträge und Krankmeldungen</h4>
+  <p>Art des Antrags (z. B. Urlaub, Krank), Zeitraum, freiwillige Bemerkung, Entscheidung. Bei Krankmeldungen
+  speichern wir nur, <b>dass</b> und <b>wie lange</b> du arbeitsunfähig bist und ob eine Krankschreibung (AU) vom Arzt
+  vorliegt (damit wir die eAU bei der Krankenkasse abrufen können) – keine Diagnose.<br>
+  <i>Rechtsgrundlage:</i> Art. 6 Abs. 1 lit. b DSGVO; für Krankmeldungen Art. 9 Abs. 2 lit. b DSGVO i. V. m.
+  § 26 Abs. 3 BDSG (Pflichten aus dem Arbeits- und Sozialrecht).<br>
+  Abwesenheiten sieht nur die Leitung; Revierleiter und Kollegen sehen sie nicht. Genehmigte Abwesenheiten werden
+  in den Dienstplan und in einen nur für die Leitung freigegebenen Kalender übertragen.</p>
+
+  <h4>e) Dienstpläne</h4>
+  <p>Deine Schichten und dein persönlicher Dienstplan als PDF. Revierleiter und Leitung sehen zusätzlich den
+  Gesamtplan.<br><i>Rechtsgrundlage:</i> Art. 6 Abs. 1 lit. b DSGVO.</p>
+
+  <h4>f) Lohnabrechnungen und Personalunterlagen</h4>
+  <p>Lohnabrechnungen, Stundennachweise, Lohnsteuerbescheinigungen, Meldebescheinigungen zur Sozialversicherung, Arbeitszeitnachweise
+  und andere Unterlagen, die wir dir bereitstellen. Diese enthalten u. a. Anschrift, Steuer-ID,
+  Sozialversicherungsnummer, Bankverbindung, Steuerklasse, Konfession (für die Kirchensteuer) und Entgelt.<br>
+  <i>Schutz:</i> Die Dateien werden <b>verschlüsselt</b> (AES-256) auf dem Portal-Server gespeichert. Nur du
+  und die Geschäftsleitung haben Zugriff. Jeder Abruf (Ansehen, Herunterladen) wird mit Zeitpunkt protokolliert.
+  Per E-Mail erhältst du nur einen Hinweis, nie das Dokument selbst.<br>
+  <i>Rechtsgrundlage:</i> Art. 6 Abs. 1 lit. b und c DSGVO i. V. m. § 108 Gewerbeordnung (Entgeltabrechnung in
+  Textform), § 41b Einkommensteuergesetz, § 25 DEÜV.<br>
+  Die Bereitstellung im Portal ersetzt die Papierform. Möchtest du deine Abrechnungen weiterhin auf Papier, sag der
+  Leitung Bescheid.</p>
+
+  <h4>g) Info</h4>
+  <p>Allgemeine Informationen der Firma (z. B. Tarifvertrag, Dienstanweisungen), ob und wann du sie gelesen hast und ggf. deine Bestätigung „Gelesen und verstanden“.<br>
+  <i>Zweck:</i> Information der Beschäftigten, Nachweis der Kenntnisnahme von Dienstanweisungen.<br>
+  <i>Rechtsgrundlage:</i> Art. 6 Abs. 1 lit. b und f DSGVO.</p>
+
+  <h4>h) Unterweisung</h4>
+  <p>Beginn und Abschluss deiner jährlichen Unterweisung, gelesene Kapitel, Testantworten, Punkte und Anzahl der Versuche,
+  deine Rückfrage sowie Datum und Notiz des Gesprächs mit der Führungskraft. Daraus entsteht ein PDF-Nachweis in deinen
+  Unterlagen. Bestehst du den Test nicht, wird die Leitung informiert. Bist du nicht eingestempelt, bucht das Portal die Bearbeitungszeit automatisch als Arbeitszeit (ohne
+  Standort).<br>
+  <i>Zweck:</i> Durchführung und Nachweis der vorgeschriebenen Unterweisung.<br>
+  <i>Rechtsgrundlage:</i> Art. 6 Abs. 1 lit. c DSGVO in Verbindung mit § 12 ArbSchG und § 4 DGUV Vorschrift 1.</p>
+
+  <h4>i) Nach dem Ausscheiden</h4>
+  <p>Nach deinem letzten Arbeitstag kannst du im Portal nur noch deine Unterlagen ansehen und herunterladen – bis
+  zum mitgeteilten Zugriffsende (in der Regel {{ZUGRIFF_MONATE}} Monate nach dem Austritt). Bis dahin erinnern wir dich
+  per E-Mail (an die private Adresse, falls hinterlegt). Danach ist die Anmeldung gesperrt; deine Unterlagen
+  bewahren wir im Rahmen der gesetzlichen Fristen weiter auf und stellen sie dir auf Anfrage bereit.</p>
+
+  <h4>j) Technische Daten</h4>
+  <p>Beim Aufruf des Portals verarbeitet der Server technisch notwendig deine IP-Adresse, Zeitpunkt und aufgerufene
+  Seite (Server-Protokoll mit fest begrenzter Größe, die ältesten Einträge werden fortlaufend überschrieben). Fehlgeschlagene
+  Anmeldungen werden mit IP-Adresse protokolliert, um Angriffe zu erkennen.<br>
+  <i>Rechtsgrundlage:</i> Art. 6 Abs. 1 lit. f DSGVO (Betriebssicherheit).<br>
+  <i>Cookies:</i> Es wird nur ein technisch notwendiges Anmelde-Cookie gesetzt (§ 25 Abs. 2 Nr. 2 TDDDG). Es gibt
+  keine Werbe- oder Analyse-Cookies, kein Tracking und keine Weitergabe an Werbedienste.</p>
+
+  <h3>4. Wer deine Daten erhält</h3>
+  <ul>
+    <li><b>Geschäftsleitung:</b> alle oben genannten Daten, soweit für ihre Aufgaben nötig.</li>
+    <li><b>Revierleiter:</b> Gesamtdienstplan – keine Abwesenheiten,
+      keine Lohnunterlagen, keine Standorte.</li>
+    <li><b>Lohnabrechnung:</b> {{LOHNBUERO}} – erhält die für die Abrechnung nötigen Arbeitszeiten.</li>
+    <li><b>E-Mail-Versand:</b> {{MAIL_ANBIETER}} – übermittelt die Benachrichtigungs-Mails (ohne Dokumente).</li>
+    <li><b>OpenStreetMap:</b> Öffnet die Leitung einen Standort auf der Karte, ruft ihr Browser die Karte bei der
+      OpenStreetMap Foundation (Vereinigtes Königreich, Angemessenheitsbeschluss der EU-Kommission) ab. Dabei werden
+      die Koordinaten, aber nicht dein Name übermittelt. Dasselbe gilt, wenn du selbst beim Stempeln auf deinen
+      Standort tippst: Am Handy öffnet sich dann die Karten-App des Geräts (Android: Standard-Karten-App, iPhone:
+      Apple Karten), sonst OpenStreetMap im Browser. Das geschieht nur auf deinen Klick.</li>
+    <li><b>Adresse zum Standort:</b> Ist die Adresssuche eingerichtet, sendet unser Server die Koordinaten (ohne Namen) an
+      einen Kartendienst (Nominatim/OpenStreetMap), der die Straße zurückgibt. Sonst werden nur Koordinaten gespeichert.</li>
+    <li>Behörden und Sozialversicherungsträger nur, soweit wir gesetzlich dazu verpflichtet sind.</li>
+  </ul>
+  <p>Serverstandort und Betreiber: {{SERVER_STANDORT}}. Dort liegen auch die Dateien der angebundenen Nextcloud, soweit hier
+  nichts anderes angegeben ist.</p>
+
+  <h3>5. Wie lange wir Daten speichern</h3>
+  <table>
+    <tr><td>Arbeitszeiten und Korrekturen</td><td>mindestens 2 Jahre (§ 16 ArbZG); als Lohnunterlage bis zu 6 Jahre</td></tr>
+    <tr><td>Standort beim Stempeln</td><td>{{STANDORT_TAGE}} Tage</td></tr>
+    <tr><td>Lohnabrechnungen, Lohnunterlagen</td><td>bis zu {{AUFBEWAHRUNG_JAHRE}} Jahre (§ 147 AO, § 41 EStG, § 28f SGB IV)</td></tr>
+    <tr><td>Anträge, Mitteilungen, Lesebestätigungen, Unterweisungen</td><td>bis Ende des Arbeitsverhältnisses, danach höchstens 3 Jahre (Verjährung)</td></tr>
+    <tr><td>Abrufprotokoll der Unterlagen</td><td>solange das jeweilige Dokument gespeichert ist</td></tr>
+    <tr><td>Zugang (Benutzername, E-Mail)</td><td>bis zum Zugriffsende nach dem Austritt</td></tr>
+    <tr><td>Datensicherungen</td><td>{{SICHERUNG_TAGE}} Tage, danach automatisch gelöscht</td></tr>
+  </table>
+
+  <h3>6. Deine Rechte</h3>
+  <p>Du hast das Recht auf <b>Auskunft</b> (Art. 15 DSGVO), <b>Berichtigung</b> (Art. 16), <b>Löschung</b> (Art. 17,
+  soweit keine Aufbewahrungspflicht besteht), <b>Einschränkung</b> der Verarbeitung (Art. 18),
+  <b>Datenübertragbarkeit</b> (Art. 20) und auf <b>Widerspruch</b> gegen Verarbeitungen, die auf einem berechtigten
+  Interesse beruhen (Art. 21 DSGVO) – also insbesondere gegen die Standortspeicherung, wenn sich aus deiner
+  besonderen Situation Gründe dagegen ergeben. Wende dich dazu an {{DATENSCHUTZ_EMAIL}}.</p>
+  <p>Außerdem kannst du dich bei einer Datenschutz-Aufsichtsbehörde beschweren (Art. 77 DSGVO). Für uns zuständig:<br>
+  {{AUFSICHTSBEHOERDE}}</p>
+
+  <h3>7. Pflicht zur Bereitstellung</h3>
+  <p>Die Arbeitszeiterfassung ist gesetzlich vorgeschrieben; ohne sie kann das Arbeitsverhältnis nicht ordnungsgemäß
+  durchgeführt werden. Die private E-Mail-Adresse ist freiwillig. Eine automatisierte Entscheidungsfindung
+  (Art. 22 DSGVO) findet nicht statt.</p>
+
+  <h3>8. Sicherheit</h3>
+  <p>Verschlüsselte Übertragung (HTTPS), Anmeldung mit Passwort und zweitem Faktor (Authenticator-App), Sperre nach
+  wiederholten Fehlversuchen, verschlüsselte Ablage der Unterlagen, Rechte nach Rollen, Protokollierung von
+  Änderungen und Abrufen, tägliche Datensicherung. Bitte gib deine Zugangsdaten niemals weiter.</p>
+</div>
+</main>
+</body>
+</html>

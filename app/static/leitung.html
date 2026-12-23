@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portal Wachdienst Leitung</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  .layout { display: grid; grid-template-columns: 200px 1fr; min-height: calc(100vh - 52px); }
+  nav { background: var(--blau); padding: 10px 0; }
+  nav button { display: block; width: 100%; text-align: left; background: none; border-radius: 0; padding: 12px 18px; font-weight: 500; opacity: .85; }
+  nav button.an { background: rgba(255,255,255,.14); opacity: 1; border-left: 4px solid var(--rot); }
+  main { padding: 24px; max-width: 1200px; min-width: 0; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .kpi { background: var(--karte); border-radius: var(--radius); box-shadow: var(--schatten); padding: 16px 20px; }
+  .kpi b { display: block; font-size: 28px; font-weight: 500; }
+  .antrag { border-bottom: 1px solid var(--linie); padding: 10px 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .antrag .text { flex: 1; min-width: 240px; }
+  .werkzeug { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .werkzeug input, .werkzeug select { width: auto; }
+  tr.storno td { text-decoration: line-through; opacity: .55; }
+  .lnk { background: none; color: var(--blau-hell); padding: 0; font-weight: 500; }
+  dialog { border: 0; border-radius: var(--radius); padding: 20px; max-width: 520px; width: 92vw; background: var(--karte); color: var(--text); }
+  dialog::backdrop { background: rgba(0,0,0,.4); }
+  .schicht { background: var(--weich); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 14px; }
+  @media (max-width: 760px) { .layout { grid-template-columns: 1fr; grid-template-rows: auto 1fr; align-content: start; } nav { display: flex; overflow-x: auto; padding: 0; } nav button { white-space: nowrap; width: auto; } nav button.an { border-left: 0; border-bottom: 3px solid var(--rot); } }
+</style>
+</head>
+<body>
+<div class="kopf"><h1>Portal Wachdienst · Leitung</h1><a href="/">Meine Zeiten</a><a href="/auth/logout">Abmelden</a></div>
+<div class="layout">
+  <nav id="nav">
+    <button data-s="uebersicht" class="an">Übersicht</button><button data-s="monat">Monat</button><button data-s="buchungen">Buchungen</button>
+    <button data-s="unterlagen">Unterlagen<span class="marke versteckt" id="mEntw"></span></button><button data-s="brett">Info</button>
+    <button data-s="unterweisung">Unterweisung<span class="marke versteckt" id="mUw"></span></button>
+    <button data-s="mitarbeiter">Mitarbeiter</button><button data-s="zugaenge">Zugänge</button><button data-s="protokoll">Protokoll</button>
+  </nav>
+  <main>
+    <section id="s-uebersicht">
+      <div class="kpis" id="kpis"></div>
+      <div class="karte versteckt" id="vertretungKarte"><h2>Vertretungsanfragen (Krankheit)</h2><div id="vertretungen" class="klein"></div>
+        <p class="klein">Gefragt wurden alle, die an dem Tag frei sind, die Ruhezeit einhalten und die Dienstart machen dürfen. Den Ersatz bitte selbst im Dienstplan eintragen.</p></div>
+      <div class="karte versteckt" id="meldungKarte"><h2>Übernahme offener Dienste</h2><div id="meldungen" class="klein"></div>
+        <p class="klein">Mitarbeiter haben sich freiwillig gemeldet. „Bestätigen“ trägt den Dienst sofort in den Dienstplan ein und lehnt weitere Meldungen für denselben Dienst ab.</p></div>
+      <div class="karte"><h2>Offene Anträge</h2><div id="antraege" class="klein">Keine offenen Anträge</div></div>
+      <div class="karte"><h2>Nachträge (Stempeln vergessen)</h2><div id="nachtraege" class="klein">Keine offenen Nachträge</div></div>
+      <div class="karte"><h2>Wer ist da</h2><div id="anwesend"></div></div>
+    </section>
+
+    <section id="s-monat" class="versteckt">
+      <div class="werkzeug"><input type="month" id="monat"><button id="bExport" class="zweit">Lohn-Export (ZIP)</button><button id="bAbschluss">Monat abschließen</button><span class="klein" id="abschlussInfo"></span></div>
+      <div class="karte tabelle-scroll"><table><thead><tr><th>Mitarbeiter</th><th class="z">Ist</th><th class="z">Soll</th><th class="z">Nacht</th><th class="z">0–4 Uhr</th><th class="z">Sonntag</th><th class="z">Feiertag</th><th class="z" title="Bereitschaft ist bezahlte Arbeitszeit und in „Ist“ enthalten">davon Bereitschaft</th><th>Hinweis</th><th></th></tr></thead><tbody id="monatTabelle"></tbody></table></div>
+      <p class="klein">„Monat abschließen“ sperrt die Zeiten gegen spätere Änderung und legt PDFs und den Lohn-Export im Nextcloud-Ordner „Zeiterfassung/JJJJ-MM“ ab. Der Export enthält zwei CSV-Dateien: Monatssummen und jede Schicht. Alle Stunden auf dieser Seite sind <b>brutto</b> (gestempelt von Kommen bis Gehen); der Export weist die gesetzliche Pause und die Nettostunden in eigenen Spalten aus.</p>
+    </section>
+
+    <section id="s-buchungen" class="versteckt">
+      <div class="werkzeug"><select id="bMa"></select><input type="month" id="bMonat"><button id="bNeu">Schicht nachtragen</button><button id="bPdf" class="zweit">PDF</button></div>
+      <div class="karte"><h2>Schichten</h2><div id="schichten"></div><p class="klein">„Ändern“ storniert die bisherigen Buchungen der Schicht (mit Grund, bleiben sichtbar) und trägt Kommen und Gehen neu ein; „Schicht löschen“ storniert sie nur. Pausen erfasst das Portal nicht; die gesetzliche Pause steht im Lohn-Export in einer eigenen Spalte.</p></div>
+      <div class="karte tabelle-scroll"><h2>Alle Buchungen</h2><table><thead><tr><th>Zeit</th><th>Art</th><th>Quelle</th><th>Ort</th><th>Grund</th><th></th></tr></thead><tbody id="buchungen"></tbody></table></div>
+    </section>
+
+    <section id="s-mitarbeiter" class="versteckt">
+      <div class="werkzeug"><button id="maNeu">Mitarbeiter anlegen</button><span class="klein">Den Zugang zum Portal (Anmeldung) legst du danach unter „Zugänge“ an.</span></div>
+      <div class="karte tabelle-scroll"><table><thead><tr><th>Name</th><th>Pers.-Nr.</th><th>Zugang</th><th>Dienstplan</th><th class="z">Urlaub/Jahr</th><th class="z">Resturlaub</th><th>Status</th><th></th></tr></thead><tbody id="maTabelle"></tbody></table></div>
+    </section>
+
+    <section id="s-unterlagen" class="versteckt">
+      <div class="banner versteckt" id="uAblageAus">Unterlagen sind noch nicht eingerichtet: in der <code>.env</code> fehlt <code>UNTERLAGEN_SCHLUESSEL</code> (siehe Installationsanleitung).</div>
+      <div class="karte"><h2>Hochladen</h2>
+        <form id="uForm">
+          <div class="reihe">
+            <div><label>Art</label><select name="art" id="uArt"></select></div>
+            <div><label>Mitarbeiter</label><select name="ma_id" id="uMa"></select></div>
+            <div><label>Monat (optional)</label><input type="month" name="zeitraum"></div>
+          </div>
+          <label>Dateien (PDF, JPG, PNG)</label><input type="file" id="uDatei" multiple accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/*">
+          <p class="klein" style="margin:4px 0">Mehrere Dateien: auf einmal markieren oder einfach nacheinander auswählen – jede Auswahl kommt zur Liste dazu.</p>
+          <div id="uListe" class="klein"></div>
+          <p class="klein" id="uHilfe"></p>
+          <button>Hochladen und prüfen</button>
+        </form>
+        <p class="klein" id="uEingang"></p>
+      </div>
+      <div class="karte tabelle-scroll" id="uEntwKarte"><h2>Zu prüfen (noch nicht sichtbar für die Mitarbeiter)</h2>
+        <div class="werkzeug"><button id="uFreigeben" class="gruen">Alle markierten freigeben</button><button class="zweit" id="uAlleMark">Alle markieren</button><span class="klein" id="uFreiInfo"></span></div>
+        <table><thead><tr><th></th><th>Datei / erkannt</th><th>Mitarbeiter</th><th>Art</th><th>Monat</th><th></th></tr></thead><tbody id="uEntw"></tbody></table></div>
+      <div class="karte tabelle-scroll"><h2>Freigegeben</h2>
+        <div class="werkzeug"><select id="uFilter"></select><select id="uMonatFilter"></select><button class="zweit versteckt" id="uDoppelt" onclick="uDoppelteEntfernen()"></button></div>
+        <table><thead><tr><th>Mitarbeiter</th><th>Dokument</th><th>Bereitgestellt</th><th>Vom Mitarbeiter geöffnet</th><th></th></tr></thead><tbody id="uFrei"></tbody></table></div>
+      <div class="karte tabelle-scroll versteckt" id="uAufbKarte"><h2>Aufbewahrungsfrist abgelaufen</h2><p class="klein" id="uAufbInfo"></p>
+        <table><tbody id="uAufb"></tbody></table></div>
+    </section>
+
+    <section id="s-brett" class="versteckt"><div id="brett"></div></section>
+
+    <section id="s-unterweisung" class="versteckt">
+      <div class="karte"><h2>Jährliche Unterweisung</h2><p id="uwStand" style="margin-top:0"></p>
+        <form id="uwFrei"><div class="reihe"><div><label for="uwStartTag">Start</label><input type="date" id="uwStartTag" required></div><div><label for="uwFrist">Frist für alle</label><input type="date" id="uwFrist" required></div></div>
+        <p class="klein">Ab dem Start sehen die Mitarbeiter die Unterweisung und werden per Mail erinnert. Danach ist sie alle 12 Monate fällig. Wer nach dem Start neu eintritt, muss sie bis zum ersten Arbeitstag machen.</p>
+        <button id="uwFreiKnopf"></button></form></div>
+      <div class="karte tabelle-scroll"><h2>Wer muss teilnehmen, und wie ist der Stand?</h2><table><thead><tr><th>Mitarbeiter</th><th>Muss teilnehmen</th><th>Stand</th><th>Fällig</th><th>Zuletzt abgeschlossen</th><th>Gespräch</th></tr></thead><tbody id="uwListe"></tbody></table>
+        <p class="klein">Nimm den Haken weg, wenn jemand diese Unterweisung nicht braucht, z. B. im Büro. Der Mitarbeiter sieht sie dann nicht und bekommt keine Mails. Bürokräfte brauchen trotzdem eine jährliche Unterweisung für ihren Arbeitsplatz.</p>
+        <p class="klein">Zur Unterweisung gehört ein kurzes Gespräch: offene Fragen, Besonderheiten der eigenen Objekte. Erst wenn du es einträgst, entsteht der PDF-Nachweis.</p></div>
+      <details class="karte"><summary>Texte und Fragen ansehen (<span id="uwFassung"></span>)</summary><div id="uwInhalt" class="uwText"></div></details>
+    </section>
+
+    <section id="s-zugaenge" class="versteckt">
+      <div class="werkzeug"><button id="kNeu">Zugang anlegen und einladen</button><span class="klein" id="kMailInfo"></span></div>
+      <div class="karte tabelle-scroll"><table><thead><tr><th>Name</th><th>Benutzer</th><th>Rolle</th><th>Mitarbeiter (stempelt als)</th><th>Stand</th><th>Letzte Anmeldung</th><th></th></tr></thead><tbody id="kTabelle"></tbody></table></div>
+      <p class="klein">Anmeldung mit Benutzername, Passwort und Code aus einer Authenticator-App. Neues Handy oder Passwort vergessen: „Neuer Link“ – damit werden Passwort und App zurückgesetzt und alle Geräte abgemeldet. Revierleiter: wie Mitarbeiter, zusätzlich Gesamtplan sehen (keine Abwesenheiten). Unter „Info“ veröffentlicht nur die Leitung.</p>
+    </section>
+
+    <section id="s-protokoll" class="versteckt">
+      <div class="karte tabelle-scroll"><table><thead><tr><th>Zeit</th><th>Wer</th><th>Aktion</th><th>Details</th></tr></thead><tbody id="protokoll"></tbody></table></div>
+    </section>
+  </main>
+</div>
+
+<dialog id="dlgMa"><h3 id="dlgMaTitel">Mitarbeiter</h3>
+  <label>Name</label><input id="fName">
+  <label>Personalnummer</label><input id="fPersonalnr">
+  <label>Im Dienstplan</label><select id="fDienstplan"></select>
+  <div class="reihe"><div><label>Urlaubstage pro Jahr</label><input id="fUrlaub" inputmode="decimal"></div>
+    <div><label>Arbeitstage pro Woche</label><select id="fWoche"><option value="5">5-Tage-Woche (Mo–Fr)</option><option value="6">6-Tage-Woche (Mo–Sa)</option><option value="">nicht festgelegt (Schichten laut Dienstplan)</option></select></div></div>
+  <p class="klein">Urlaubstage zählen nach der Arbeitswoche (ohne Feiertage). Resturlaub geht ins nächste Jahr und verfällt am 31.03.</p>
+  <label>Fester Soll pro Monat (Std, leer = Dienstplan)</label><input id="fSoll" inputmode="decimal">
+  <label>Eintritt (erster Arbeitstag, für den Urlaubsanspruch im ersten Jahr)</label><input type="date" id="fEintritt">
+  <div class="reihe"><div><label>Austritt (letzter Arbeitstag)</label><input type="date" id="fAustritt"></div><div><label>Portal-Zugriff bis</label><input type="date" id="fZugriff"></div></div>
+  <p class="klein" id="fAustrittInfo">Nach dem Austritt sieht der Mitarbeiter nur noch seine Unterlagen (Lohnabrechnungen usw.) bis zum Zugriffsende, danach ist die Anmeldung gesperrt. Seine Unterlagen bleiben gespeichert. Bei Kündigung den Austritt bitte auch in Dienstplan Wachdienst beim Mitarbeiter eintragen – dann wird er danach nicht mehr eingeplant. Resturlaub bei Austritt: unter „Urlaub“ als ausgezahlt vermerken.</p>
+  <label><input type="checkbox" id="fAktiv" style="width:auto"> aktiv (für Zeiterfassung und Dienstplan)</label>
+  <div class="reihe" style="margin-top:16px"><button id="fSpeichern">Speichern</button><button class="zweit" onclick="dlgMa.close()">Abbrechen</button></div>
+</dialog>
+
+<dialog id="dlgK"><h3 id="dlgKTitel">Zugang</h3>
+  <label>Mitarbeiter (bei neuem Zugang auswählen – Name und Benutzername werden vorgeschlagen)</label><select id="kMa"></select>
+  <label>Name</label><input id="kName">
+  <div class="reihe"><div><label>Benutzername</label><input id="kBenutzer" autocapitalize="none" spellcheck="false"></div><div><label>Rolle</label><select id="kRolle"></select></div></div>
+  <label>E-Mail (für Einladung und Benachrichtigungen)</label><input id="kEmail" type="email">
+  <label>Private E-Mail (optional – nach dem Austritt gehen Hinweise dorthin)</label><input id="kEmailPrivat" type="email">
+  <label id="kAktivZeile"><input type="checkbox" id="kAktiv" style="width:auto"> aktiv (abschalten = sofort abgemeldet, Anmeldung gesperrt)</label>
+  <div class="reihe" style="margin-top:16px"><button id="kSpeichern">Speichern</button><button class="zweit" onclick="dlgK.close()">Abbrechen</button></div>
+</dialog>
+
+<dialog id="dlgLink"><h3>Einrichtungslink</h3>
+  <p class="klein" id="linkInfo"></p>
+  <input id="linkFeld" readonly onclick="this.select()">
+  <div class="reihe" style="margin-top:12px"><button id="linkKopieren">Kopieren</button><button class="zweit" onclick="dlgLink.close()">Schließen</button></div>
+</dialog>
+
+<dialog id="dlgBu"><h3 id="buTitel">Schicht nachtragen</h3>
+  <p class="klein" id="buBisher"></p>
+  <div class="reihe"><div><label>Kommen</label><input type="datetime-local" id="buKommen"></div>
+    <div><label>Gehen</label><input type="datetime-local" id="buGehen"></div></div>
+  <label>Grund (wird protokolliert)</label><input id="buGrund" placeholder="z. B. vergessen auszustempeln, laut Rücksprache">
+  <div class="reihe" style="margin-top:16px"><button id="buSpeichern">Speichern</button><button class="zweit" onclick="dlgBu.close()">Abbrechen</button></div>
+  <div id="buLoeschenZeile" class="reihe versteckt" style="margin-top:8px"><button id="buLoeschen" class="rot">Schicht löschen</button></div>
+</dialog>
+
+<dialog id="dlgUrlaub" style="max-width:640px"><h3 id="urTitel">Urlaub</h3>
+  <div class="werkzeug"><select id="urJahr"></select><span class="klein" id="urWoche"></span></div>
+  <div class="kpis" id="urKpis"></div>
+  <div class="hinweis" id="urHinweis"></div>
+  <div class="tabelle-scroll"><table><thead><tr><th>Datum</th><th>Was</th><th class="z">Tage</th><th></th></tr></thead><tbody id="urListe"></tbody></table></div>
+  <h3 style="margin-top:16px">Eintragen</h3>
+  <div class="reihe"><div><label>Art</label><select id="urArt"></select></div><div><label id="urDatumText">Datum</label><input type="date" id="urDatum"></div><div id="urBisBox" class="versteckt"><label>Bis</label><input type="date" id="urBis"></div><div><label>Tage</label><input id="urTage" inputmode="decimal"></div></div>
+  <label>Bemerkung</label><input id="urBem" maxlength="500" placeholder="z. B. mit der Abrechnung 12/2026 ausgezahlt">
+  <p class="klein" id="urGenommenInfo">Bei „Genommen“ gibst du nur Von und Bis an – die Urlaubstage rechnet das Portal nach der Arbeitswoche (5-/6-Tage-Woche, ohne Feiertage).</p>
+  <p class="klein">Ausgezahlter Resturlaub und Urlaub, der nicht über das Portal lief, zählen wie genommen (zuerst vom Übertrag, solange er gilt). „Übertrag aus dem Vorjahr“ = Resturlaub vor dem Start der Urlaubsrechnung (Datum im neuen Jahr), verfällt am 31.03. Korrektur ändert den Jahresanspruch (z. B. −2 oder +1). „Übertrag verfällt erst später“: Datum = neuer Stichtag nach dem 31.03. (z. B. 30.06. oder 31.12.), gilt für den Übertrag des Jahres dieses Datums.</p>
+  <div class="reihe" style="margin-top:12px"><button id="urSpeichern">Eintragen</button><button class="zweit" id="urAuszahlen">Rest komplett auszahlen</button><button class="zweit" onclick="dlgUrlaub.close()">Schließen</button></div>
+</dialog>
+
+<dialog id="dlgUw"><form id="uwGespraech"><h3 id="uwgTitel"></h3>
+  <p class="hinweis" id="uwgFrage"></p>
+  <div class="reihe"><div><label for="uwgDatum">Datum des Gesprächs</label><input type="date" id="uwgDatum" required></div><div><label for="uwgVon">Geführt von</label><input id="uwgVon" maxlength="120" required></div></div>
+  <label for="uwgNotiz">Notiz (steht im PDF, optional)</label><textarea id="uwgNotiz" maxlength="1000" placeholder="z. B. Rückfrage geklärt, Besonderheiten Objekt besprochen"></textarea>
+  <div class="reihe" style="margin-top:16px"><button>Eintragen und PDF erstellen</button><button type="button" class="zweit" onclick="dlgUw.close()">Abbrechen</button></div></form>
+</dialog>
+
+<script src="/static/common.js"></script>
+<script src="/static/brett.js"></script>
+<script src="/static/unterweisung.js"></script>
+<script>
+const STATUS = { da: "Eingestempelt", pause: "Eingestempelt", bereit: "Bereitschaft", urlaub: "Urlaub", abwesend: "Abwesend", aus: "Nicht da" };
+let mitarbeiter = [], dienstplanMa = [], maBearbeiten = null;
+
+// Standort als Link auf OpenStreetMap (öffnet in neuem Tab, Marker an der Stempelstelle)
+function karte(lat, lon, adresse, genau) {
+  if (lat === null || lat === undefined || lon === null || lon === undefined) return adresse ? esc(adresse) : "";
+  const la = (+lat).toFixed(5), lo = (+lon).toFixed(5);
+  const url = `https://www.openstreetmap.org/?mlat=${la}&mlon=${lo}#map=18/${la}/${lo}`;
+  return `<a href="${url}" target="_blank" rel="noopener noreferrer">${ic("ort")} ${esc(adresse || la + ", " + lo)}</a>${genau ? ` <span class="klein">±${Math.round(genau)} m</span>` : ""}`;
+}
+
+function zeige(s) {
+  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("an", b.dataset.s === s));
+  document.querySelectorAll("main section").forEach(x => x.classList.toggle("versteckt", x.id !== "s-" + s));
+  ({ uebersicht: uebersicht, monat: monat, buchungen: buchungenSeite, unterlagen: uLaden, brett: () => brettZeigen("brett"), mitarbeiter: maLaden, unterweisung: uwlLaden, zugaenge: kLaden, protokoll: protokoll })[s]();
+}
+document.querySelectorAll("#nav button").forEach(b => b.onclick = () => zeige(b.dataset.s));
+
+async function uebersicht() {
+  const [anw, ant, nts, vtr, mld] = await Promise.all([api("/api/leitung/anwesenheit"), api("/api/leitung/antraege"), api("/api/leitung/nachtraege"), api("/api/leitung/vertretungen"), api("/api/leitung/dienst-meldungen")]);
+  document.getElementById("meldungKarte").classList.toggle("versteckt", !mld.length);
+  document.getElementById("meldungen").innerHTML = mld.map(m => `
+    <div class="antrag"><div class="text"><b>${esc(m.name)}</b> → ${esc(m.code)} ${esc(m.dienst)}<br><span class="klein">${datumKurz(m.datum)} · ${esc(m.start)}–${esc(m.ende)} Uhr</span></div>
+      <div class="reihe"><button class="gruen" onclick="dienstEntscheiden(${m.id}, true)">Bestätigen</button><button class="zweit" onclick="dienstEntscheiden(${m.id}, false)">Ablehnen</button></div></div>`).join("");
+  const VA = { ja: "kann übernehmen", nein: "geht nicht", offen: "keine Antwort" };
+  document.getElementById("vertretungKarte").classList.toggle("versteckt", !vtr.length);
+  document.getElementById("vertretungen").innerHTML = vtr.map(v => `
+    <div class="antrag"><div class="text"><b>${esc(v.name)} (${esc(v.code)})</b> · ${datumKurz(v.start)} ${uhr(v.start)} – ${uhr(v.ende)} · krank: ${esc(v.krank)}<br>
+      <span class="klein">${v.offen ? `Antworten bis ${uhr(v.frist)} Uhr` : "geschlossen"} · ${v.antworten.length ? v.antworten.map(a => `<span style="color:var(${a.antwort === "ja" ? "--gruen" : a.antwort === "nein" ? "--rot" : "--grau"})">${esc(a.name)}: ${VA[a.antwort]}</span>`).join(", ") : "niemand verfügbar"}</span></div></div>`).join("");
+  const z = k => anw.filter(x => x.status === k).length;
+  document.getElementById("kpis").innerHTML = [["Eingestempelt", z("da") + z("pause")], ["Bereitschaft", z("bereit") + anw.filter(x => x.status === "da" && x.bereitschaft).length], ["Urlaub / abwesend", z("urlaub") + z("abwesend")], ["Offene Anträge", ant.length], ["Offene Nachträge", nts.length]]
+    .map(([t, n]) => `<div class="kpi"><span class="klein">${t}</span><b>${n}</b></div>`).join("");
+  document.getElementById("anwesend").innerHTML = `<table>${anw.map(x => `<tr class="st-${x.status}"><td><span class="punkt"></span>${esc(x.name)}</td><td>${STATUS[x.status]}${x.status === "da" && x.bereitschaft ? " · Bereitschaft seit " + x.bereitschaft : ""}</td><td class="klein">${x.seit && ["da", "pause", "bereit"].includes(x.status) ? "seit " + x.seit : ""}</td><td class="klein">${["da", "pause", "bereit"].includes(x.status) ? karte(x.lat, x.lon, x.adresse) : ""}</td></tr>`).join("")}</table>`;
+  document.getElementById("antraege").innerHTML = ant.length ? ant.map(a => `
+    <div class="antrag"><div class="text"><b>${esc(a.name)}</b> · ${esc(a.art_text)}<br>
+      <span class="klein">${new Date(a.von).toLocaleDateString("de-DE")} – ${new Date(a.bis).toLocaleDateString("de-DE")} · ${zahl(a.tage)} ${a.art === "urlaub" ? "Urlaubstag(e)" : "Schicht(en)"}${a.bemerkung ? " · „" + esc(a.bemerkung) + "“" : ""}</span>
+      ${a.schichten.length ? `<br><span class="hinweis">Geplant: ${esc(a.schichten.join(", "))}</span>` : ""}
+      ${a.andere.length ? `<br><span class="klein">Auch abwesend: ${esc(a.andere.join(", "))}</span>` : ""}
+      ${a.engpass.length ? `<br><b style="color:var(--rot)">Zu wenig Personal: ${esc(a.engpass.join(" · "))}</b>` : ""}
+      ${a.urlaub ? `<br><span class="klein">Resturlaub ${a.urlaub.jahr}: ${zahl(a.urlaub.vorher)} Tage, nach Genehmigung ${zahl(a.urlaub.vorher - a.urlaub.tage)}</span>${a.urlaub.vorher - a.urlaub.tage < 0 ? ' <b class="hinweis">– reicht nicht</b>' : ""}` : ""}
+      ${a.art === "krank" ? `<br><b style="color:var(${a.au === "ja" ? "--gruen" : "--rot"})">AU vom Arzt: ${a.au === "ja" ? "ja – eAU bei der Krankenkasse abrufbar" : a.au === "nein" ? "nein – noch keine AU" : "keine Angabe"}</b><br><span class="klein">Wird zur Kenntnis genommen, die eAU ruft das Lohnbüro ab</span>` : ""}</div>
+      ${a.art === "krank" ? `<button onclick="entscheiden(${a.id},'kenntnis')">Zur Kenntnis</button>` :
+        `<button class="gruen" onclick="entscheiden(${a.id},'genehmigt',${a.engpass.length > 0})">Genehmigen</button><button class="rot" onclick="entscheiden(${a.id},'abgelehnt')">Ablehnen</button>`}</div>`).join("") : "Keine offenen Anträge";
+  const bis = n => (datumKurz(n.gehen) !== datumKurz(n.kommen) ? datumKurz(n.gehen) + " " : "") + uhr(n.gehen);
+  document.getElementById("nachtraege").innerHTML = nts.length ? nts.map(n => `
+    <div class="antrag"><div class="text"><b>${esc(n.name)}</b> · ${n.loeschen ? `<b style="color:var(--rot)">Schicht löschen</b>` : n.ersetzt.length ? "Schicht ändern" : "Schicht nachtragen"}<br>
+      <span class="klein">${n.loeschen ? "" : `${datumKurz(n.kommen)} ${uhr(n.kommen)} – ${bis(n)} (${hm(n.dauer)} h) · `}„${esc(n.grund)}“</span>
+      ${n.bisher ? `<br><span class="hinweis">Bisher: ${esc(n.bisher)}</span>` : ""}</div>
+      <button class="gruen" onclick="ntEntscheiden(${n.id},'genehmigt')">Genehmigen</button><button class="rot" onclick="ntEntscheiden(${n.id},'abgelehnt')">Ablehnen</button></div>`).join("") : "Keine offenen Nachträge";
+}
+async function ntEntscheiden(id, e) {
+  let antwort = "";
+  if (e === "abgelehnt") { antwort = prompt("Begründung für den Mitarbeiter (optional):"); if (antwort === null) return; }
+  try { await api(`/api/leitung/nachtrag/${id}`, { body: { entscheidung: e, antwort } }); meldung(e === "genehmigt" ? "Nachtrag eingetragen" : "Nachtrag abgelehnt"); uebersicht(); }
+  catch (x) { meldung(x.message, true); }
+}
+async function dienstEntscheiden(id, bestaetigen) {
+  try { await api(`/api/leitung/dienst-meldung/${id}`, { body: { bestaetigen } }); meldung(bestaetigen ? "Bestätigt – im Dienstplan eingetragen" : "Abgelehnt"); uebersicht(); }
+  catch (x) { meldung(x.message, true); }
+}
+async function entscheiden(id, e, knapp) {
+  if (knapp && !confirm("Für mindestens einen Dienst bleiben zu wenig Leute. Trotzdem genehmigen?")) return;
+  try { await api(`/api/leitung/antrag/${id}`, { body: { entscheidung: e } }); meldung("Gespeichert – Kalender und Dienstplan werden aktualisiert"); uebersicht(); }
+  catch (x) { meldung(x.message, true); }
+}
+
+// Monat
+document.getElementById("monat").value = monatHeute();
+document.getElementById("monat").onchange = monat;
+async function monat() {
+  const m = document.getElementById("monat").value;
+  const d = await api("/api/leitung/monat?monat=" + m);
+  document.getElementById("abschlussInfo").textContent = d.abschluss ? `abgeschlossen am ${new Date(d.abschluss.am).toLocaleString("de-DE")} von ${d.abschluss.von}` : "";
+  document.getElementById("bAbschluss").disabled = !!d.abschluss;
+  document.getElementById("monatTabelle").innerHTML = d.zeilen.map(z => `<tr>
+    <td>${esc(z.name)}</td><td class="z">${hm(z.ist)}</td><td class="z">${z.soll_quelle === "unbekannt" ? "–" : hm(z.soll)}</td>
+    <td class="z">${hm(z.nacht)}</td><td class="z">${hm(z.nacht_0_4)}</td><td class="z">${hm(z.sonntag)}</td><td class="z">${hm(z.feiertag)}</td>
+    <td class="z">${hm(z.bereitschaft || 0)}</td>
+    <td class="hinweis">${esc(z.hinweise.join(", "))}</td>
+    <td><button class="lnk" onclick="zuBuchungen(${z.ma_id})">Buchungen</button></td></tr>`).join("");
+}
+document.getElementById("bExport").onclick = () => { location.href = "/api/leitung/export?monat=" + document.getElementById("monat").value; };
+document.getElementById("bAbschluss").onclick = async () => {
+  const m = document.getElementById("monat").value;
+  if (!confirm(`Monat ${m} abschließen? Danach können die Zeiten nicht mehr geändert werden.`)) return;
+  try { await api("/api/leitung/abschluss?monat=" + m, { body: {} }); meldung("Monat abgeschlossen"); monat(); }
+  catch (e) {
+    if (/offene Schichten/.test(e.message) && confirm(e.message + "\n\nTrotzdem abschließen?")) {
+      try { await api("/api/leitung/abschluss?trotzdem=1&monat=" + m, { body: {} }); meldung("Monat abgeschlossen"); monat(); } catch (x) { meldung(x.message, true); }
+    } else meldung(e.message, true);
+  }
+};
+
+// Buchungen
+document.getElementById("bMonat").value = monatHeute();
+async function buchungenSeite() {
+  if (!mitarbeiter.length) await maHolen();
+  const sel = document.getElementById("bMa");
+  if (!sel.options.length) sel.innerHTML = mitarbeiter.filter(m => m.aktiv).map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("");
+  buchungenLaden();
+}
+function zuBuchungen(id) { document.getElementById("bMonat").value = document.getElementById("monat").value; zeige("buchungen"); setTimeout(() => { document.getElementById("bMa").value = id; buchungenLaden(); }, 50); }
+document.getElementById("bMa").onchange = buchungenLaden;
+document.getElementById("bMonat").onchange = buchungenLaden;
+async function buchungenLaden() {
+  const id = document.getElementById("bMa").value; if (!id) return;
+  const d = await api(`/api/leitung/buchungen?ma_id=${id}&monat=${document.getElementById("bMonat").value}`);
+  buSchichten = d.schichten;
+  document.getElementById("schichten").innerHTML = d.schichten.map((s, i) => `<div class="schicht"><button class="lnk" style="float:right" onclick="schichtDialog(buSchichten[${i}])">${s.nur_bereitschaft ? "Löschen" : "Ändern"}</button><b>${datumKurz(s.start)} ${uhr(s.start)} – ${s.ende && !s.offen ? uhr(s.ende) : "offen"}</b> · Arbeit ${hm(s.werte.arbeit)}${s.werte.bereitschaft ? " (davon Bereitschaft " + hm(s.werte.bereitschaft) + ")" : ""}${s.werte.pause ? " · Pause " + hm(s.werte.pause) : ""} · Nacht ${hm(s.werte.nacht)} · So ${hm(s.werte.sonntag)} · Ft ${hm(s.werte.feiertag)}${s.hinweise.length ? `<br><span class="hinweis">${esc(s.hinweise.join(" · "))}</span>` : ""}</div>`).join("") || `<span class="klein">Keine Schichten</span>`;
+  document.getElementById("buchungen").innerHTML = d.buchungen.map(b => `<tr class="${b.storniert ? "storno" : ""}"><td>${new Date(b.zeit).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}</td><td>${ART_TEXT[b.art]}</td><td>${QUELLE_TEXT[b.quelle]}</td><td class="klein">${karte(b.lat, b.lon, b.adresse, b.genauigkeit) || (b.quelle === "korrektur" ? "Nachtrag" : b.quelle === "unterweisung" ? "automatisch" : "<span class='hinweis'>kein Standort</span>")}</td><td class="klein">${esc(b.grund || "")}</td><td>${b.storniert ? "" : `<button class="lnk" onclick="storno(${b.id})">Stornieren</button>`}</td></tr>`).join("");
+}
+async function storno(id) {
+  const grund = prompt("Grund für die Stornierung (wird protokolliert):"); if (!grund) return;
+  try { await api(`/api/leitung/buchung/${id}/storno`, { body: { grund } }); buchungenLaden(); } catch (e) { meldung(e.message, true); }
+}
+let buSchichten = [], buErsetzt = [], buAlle = [];
+function schichtDialog(s) {
+  buErsetzt = s ? s.ids : [];
+  buAlle = s ? s.alle_ids : [];
+  document.getElementById("buLoeschenZeile").classList.toggle("versteckt", !s);
+  document.getElementById("buSpeichern").classList.toggle("versteckt", !!(s && s.nur_bereitschaft));  // reine Bereitschaft: nur löschen
+  document.getElementById("buTitel").textContent = s ? (s.nur_bereitschaft ? "Bereitschaft löschen" : "Schicht ändern") : "Schicht nachtragen";
+  document.getElementById("buBisher").textContent = s ? `Bisher: ${datumKurz(s.start)} ${uhr(s.start)} – ${s.ende && !s.offen ? uhr(s.ende) : "offen"}` : "";
+  document.getElementById("buKommen").value = s ? lokalFeld(s.start) : document.getElementById("bMonat").value + "-01T06:00";
+  document.getElementById("buGehen").value = s && s.ende && !s.offen ? lokalFeld(s.ende) : "";
+  document.getElementById("buGrund").value = s && s.offen ? "Ausstempeln vergessen" : "";
+  dlgBu.showModal();
+}
+document.getElementById("bNeu").onclick = () => schichtDialog(null);
+document.getElementById("buLoeschen").onclick = async () => {   // storniert alle Buchungen der Schicht (bleiben sichtbar)
+  const grund = document.getElementById("buGrund").value.trim() || prompt("Grund für das Löschen (wird protokolliert):");
+  if (!grund || !confirm("Schicht wirklich löschen? Die Buchungen werden storniert und bleiben im Protokoll sichtbar.")) return;
+  try {
+    await api("/api/leitung/schicht", { body: { ma_id: +document.getElementById("bMa").value, loeschen: true, ersetzt: buAlle, grund } });
+    dlgBu.close(); meldung("Schicht gelöscht"); buchungenLaden();
+  } catch (e) { meldung(e.message, true); }
+};
+document.getElementById("buSpeichern").onclick = async () => {
+  try {
+    await api("/api/leitung/schicht", { body: { ma_id: +document.getElementById("bMa").value, kommen: utcAusFeld(document.getElementById("buKommen").value), gehen: utcAusFeld(document.getElementById("buGehen").value), ersetzt: buErsetzt, grund: document.getElementById("buGrund").value } });
+    dlgBu.close(); meldung("Gespeichert"); buchungenLaden();
+  } catch (e) { meldung(e.message, true); }
+};
+document.getElementById("bPdf").onclick = () => window.open(`/api/leitung/pdf?ma_id=${document.getElementById("bMa").value}&monat=${document.getElementById("bMonat").value}`);
+
+// Mitarbeiter
+let zugriffMonate = 3;
+async function maHolen() { const d = await api("/api/leitung/mitarbeiter"); mitarbeiter = d.mitarbeiter; dienstplanMa = d.dienstplan; zugriffMonate = d.zugriff_monate || 3; }
+function maStatus(m) {
+  const dat = x => new Date(x + "T12:00:00").toLocaleDateString("de-DE");
+  if (m.gesperrt) return `<span class="klein">ausgeschieden ${dat(m.austritt)}, Zugriff beendet</span>`;
+  if (m.ehemalig) return `<span class="hinweis">ausgeschieden ${dat(m.austritt)}, Zugriff bis ${m.zugriff_bis ? dat(m.zugriff_bis) : "–"}</span>`;
+  if (m.austritt) return `${m.aktiv ? "aktiv" : "inaktiv"}<br><span class="hinweis">Austritt ${dat(m.austritt)}</span>`;
+  return m.aktiv ? "aktiv" : "inaktiv";
+}
+async function maLaden() {
+  await maHolen();
+  const dp = Object.fromEntries(dienstplanMa.map(x => [x.id, x.name]));
+  document.getElementById("maTabelle").innerHTML = mitarbeiter.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.personalnr || "")}</td><td>${m.zugang ? esc(m.zugang) : "<span class='hinweis'>kein Zugang</span>"}</td><td>${m.dienstplan_id ? esc(dp[m.dienstplan_id] || m.dienstplan_id) : "<span class='hinweis'>nicht zugeordnet</span>"}</td><td class="z">${m.urlaub_tage_jahr || 0}${m.tage_woche ? `<br><span class="klein">${m.tage_woche}-Tage-Woche</span>` : (m.urlaub_tage_jahr ? "<br><span class='hinweis'>Woche fehlt</span>" : "")}</td><td class="z">${m.resturlaub === null || m.resturlaub === undefined ? "–" : zahl(m.resturlaub)}</td><td>${maStatus(m)}</td><td><button class="lnk" onclick="maDialog(${m.id})">Bearbeiten</button><br><button class="lnk" onclick="urlaubDialog(${m.id})">Urlaub</button></td></tr>`).join("");
+}
+function hmParse(t) { t = String(t || "").trim(); if (!t) return 0; const neg = /^[-−]/.test(t); t = t.replace(/^[-−+]/, ""); const [h, m] = t.split(":"); const v = (+h || 0) * 60 + (+m || 0); return neg ? -v : v; }
+function maDialog(id) {
+  maBearbeiten = id ? mitarbeiter.find(m => m.id === id) : null;
+  const m = maBearbeiten || { name: "", aktiv: true };
+  document.getElementById("dlgMaTitel").textContent = id ? "Mitarbeiter bearbeiten" : "Mitarbeiter anlegen";
+  document.getElementById("fName").value = m.name || "";
+  document.getElementById("fPersonalnr").value = m.personalnr || "";
+  document.getElementById("fDienstplan").innerHTML = `<option value="">– nicht zugeordnet –</option>` + dienstplanMa.map(x => `<option value="${esc(x.id)}" ${x.id === m.dienstplan_id ? "selected" : ""}>${esc(x.name)}</option>`).join("");
+  document.getElementById("fUrlaub").value = m.urlaub_tage_jahr || "";
+  document.getElementById("fWoche").value = id ? (m.tage_woche ? String(m.tage_woche) : "") : "5";
+  document.getElementById("fEintritt").value = m.eintritt || "";
+  document.getElementById("fSoll").value = m.soll_min_monat ? String(m.soll_min_monat / 60).replace(".", ",") : "";
+  document.getElementById("fAktiv").checked = m.aktiv !== false;
+  document.getElementById("fAustritt").value = m.austritt || "";
+  document.getElementById("fZugriff").value = m.zugriff_bis || "";
+  dlgMa.showModal();
+}
+document.getElementById("fAustritt").onchange = e => {   // Vorschlag: Zugriff bis Austritt + X Monate
+  const z = document.getElementById("fZugriff");
+  if (!e.target.value) { z.value = ""; return; }
+  const d = new Date(e.target.value + "T12:00:00"); d.setMonth(d.getMonth() + zugriffMonate);
+  z.value = d.toISOString().slice(0, 10);
+};
+document.getElementById("maNeu").onclick = () => maDialog(null);
+document.getElementById("fSpeichern").onclick = async () => {
+  const body = {
+    id: maBearbeiten ? maBearbeiten.id : null, name: document.getElementById("fName").value, personalnr: document.getElementById("fPersonalnr").value,
+    dienstplan_id: document.getElementById("fDienstplan").value,
+    urlaub_tage_jahr: document.getElementById("fUrlaub").value || 0, tage_woche: document.getElementById("fWoche").value || null,
+    eintritt: document.getElementById("fEintritt").value || null,    soll_min_monat: Math.round(parseFloat((document.getElementById("fSoll").value || "0").replace(",", ".")) * 60) || 0,
+    aktiv: document.getElementById("fAktiv").checked,
+    austritt: document.getElementById("fAustritt").value || null, zugriff_bis: document.getElementById("fZugriff").value || null
+  };
+  try { await api("/api/leitung/mitarbeiter", { body }); dlgMa.close(); meldung("Gespeichert"); maLaden(); document.getElementById("bMa").innerHTML = ""; }
+  catch (e) { meldung(e.message, true); }
+};
+
+// Urlaubskonto
+let urMa = null, urDaten = null;
+async function urlaubDialog(id, jahr) {
+  urMa = id;
+  const sel = document.getElementById("urJahr"), j = new Date().getFullYear();
+  if (!sel.options.length) { sel.innerHTML = [j + 1, j, j - 1, j - 2].map(x => `<option>${x}</option>`).join(""); sel.onchange = () => urlaubDialog(urMa, +sel.value); }
+  sel.value = String(jahr || j);
+  try { urDaten = await api(`/api/leitung/urlaub?ma_id=${id}&jahr=${sel.value}`); } catch (e) { meldung(e.message, true); return; }
+  const d = urDaten, k = d.konto;
+  document.getElementById("urTitel").textContent = "Urlaub: " + d.name;
+  document.getElementById("urWoche").textContent = d.tage_woche ? `${d.tage_woche}-Tage-Woche` : "Arbeitswoche nicht festgelegt – Tage zählen nach Dienstplan";
+  document.getElementById("urKpis").innerHTML = [["Anspruch", zahl(k.anspruch) + (k.anspruch !== k.anspruch_voll ? ` <span class="klein">(von ${zahl(k.anspruch_voll)})</span>` : "")],
+    ["Übertrag " + (k.jahr - 1), zahl(k.uebertrag) + (k.verfallen ? ` <span class="klein">(${zahl(k.verfallen)} verfallen)</span>` : "")],
+    ["Genommen/ausgezahlt", zahl(k.genommen)], ["Rest", zahl(k.rest) + (k.beantragt ? ` <span class="klein">(${zahl(k.beantragt)} beantragt)</span>` : "")]]
+    .map(([t, n]) => `<div class="kpi"><span class="klein">${t}</span><b>${n}</b></div>`).join("");
+  document.getElementById("urHinweis").textContent = k.hinweis || (k.vorgriff ? `Vorgriff aus dem Vorjahr: ${zahl(k.vorgriff)} Tage` : "");
+  const dat = x => new Date(x + "T12:00:00").toLocaleDateString("de-DE");
+  const ST = { offen: "beantragt", genehmigt: "genehmigt", abgelehnt: "abgelehnt" };
+  const zeilen = d.antraege.map(a => ({ d: a.von, h: `<tr class="${a.status === "abgelehnt" ? "storno" : ""}"><td>${dat(a.von)} – ${dat(a.bis)}</td><td>Urlaubsantrag (${ST[a.status] || a.status})</td><td class="z">${zahl(a.tage)}</td><td></td></tr>` }))
+    .concat(d.eintraege.map(e => ({ d: e.datum, h: `<tr class="${e.storniert ? "storno" : ""}"><td>${dat(e.datum)}${e.bis && e.bis !== e.datum ? " – " + dat(e.bis) : ""}</td><td>${esc(e.art_text)}${e.bemerkung ? `<br><span class="klein">${esc(e.bemerkung)}</span>` : ""}<br><span class="klein">${esc(e.von || "")}</span></td><td class="z">${zahl(e.tage)}</td><td>${e.storniert ? "" : `<button class="lnk" onclick="urStorno(${e.id})">Stornieren</button>`}</td></tr>` })))
+    .sort((a, b) => a.d < b.d ? -1 : 1);
+  document.getElementById("urListe").innerHTML = zeilen.map(x => x.h).join("") || `<tr><td colspan="4" class="klein">Keine Einträge</td></tr>`;
+  const art = document.getElementById("urArt");
+  if (!art.options.length) art.innerHTML = Object.entries(d.arten).map(([a, t]) => `<option value="${a}">${esc(t)}</option>`).join("");
+  document.getElementById("urDatum").value = new Date().toISOString().slice(0, 10);
+  document.getElementById("urTage").value = ""; document.getElementById("urBem").value = "";
+  document.getElementById("urBis").value = "";
+  urFelder();
+  if (!dlgUrlaub.open) dlgUrlaub.showModal();
+}
+// „Genommen“: Von–Bis, die Tage rechnet das Portal; sonst ein Datum und die Tage von Hand
+function urFelder() {
+  const g = document.getElementById("urArt").value === "genommen";
+  document.getElementById("urBisBox").classList.toggle("versteckt", !g);
+  const v = document.getElementById("urArt").value === "verlaengerung";
+  document.getElementById("urDatumText").textContent = g ? "Von" : v ? "Neuer Stichtag" : "Datum";
+  document.getElementById("urTage").parentElement.classList.toggle("versteckt", v);
+  document.getElementById("urGenommenInfo").classList.toggle("versteckt", !g);
+  const t = document.getElementById("urTage");
+  t.readOnly = g; if (g) urVorschau();
+}
+async function urVorschau() {
+  const von = document.getElementById("urDatum").value, bis = document.getElementById("urBis").value, t = document.getElementById("urTage");
+  if (!von || !bis) { t.value = ""; return; }
+  try { const r = await api(`/api/leitung/urlaub/tage?ma_id=${urMa}&von=${von}&bis=${bis}`); t.value = String(r.tage).replace(".", ","); }
+  catch (e) { t.value = ""; meldung(e.message, true); }
+}
+["urArt"].forEach(id => document.getElementById(id).onchange = urFelder);
+["urDatum", "urBis"].forEach(id => document.getElementById(id).onchange = () => document.getElementById("urArt").value === "genommen" && urVorschau());
+async function urEintragen(body) {
+  try { await api("/api/leitung/urlaub", { body: { ma_id: urMa, ...body } }); meldung("Eingetragen"); await urlaubDialog(urMa, +document.getElementById("urJahr").value); maLaden(); }
+  catch (e) { meldung(e.message, true); }
+}
+document.getElementById("urSpeichern").onclick = () => {
+  const art = document.getElementById("urArt").value, von = document.getElementById("urDatum").value, bis = document.getElementById("urBis").value;
+  if (art === "genommen" && !(von && bis)) { meldung("Bitte Von und Bis angeben", true); return; }
+  if (art === "verlaengerung" && !von) { meldung("Bitte den neuen Stichtag angeben", true); return; }
+  urEintragen({ art, datum: von, tage: document.getElementById("urTage").value, bemerkung: document.getElementById("urBem").value, ...(art === "genommen" ? { von, bis } : {}) });
+};
+document.getElementById("urAuszahlen").onclick = () => {
+  const k = urDaten.konto;
+  if (!(k.rest > 0)) { meldung("Kein Resturlaub zum Auszahlen", true); return; }
+  if (!confirm(`${zahl(k.rest)} Tage Resturlaub von ${urDaten.name} als ausgezahlt vermerken? Der Resturlaub ist danach 0.`)) return;
+  urEintragen({ art: "auszahlung", datum: document.getElementById("urDatum").value, tage: k.rest, bemerkung: document.getElementById("urBem").value || "Resturlaub ausgezahlt" });
+};
+async function urStorno(id) {
+  if (!confirm("Eintrag stornieren?")) return;
+  try { await api(`/api/leitung/urlaub/${id}/storno`, { body: {} }); await urlaubDialog(urMa, +document.getElementById("urJahr").value); maLaden(); } catch (e) { meldung(e.message, true); }
+}
+
+// Unterlagen
+let uArten = {}, uHochladbar = [];
+async function uDoppelteEntfernen() {
+  if (!confirm("Doppelte Dokumente löschen? Von jedem bleibt eins (das freigegebene bzw. älteste), wer es schon geöffnet hat, bleibt im Protokoll.")) return;
+  try { const r = await api("/api/leitung/unterlagen/doppelte", { body: {} }); meldung(`${r.anzahl} doppelte Dokument(e) gelöscht`); uLaden(); }
+  catch (e) { meldung(e.message, true); }
+}
+function uMonat(z) { return z ? z.split("-").reverse().join("/") : "–"; }
+function uMaOptionen(sel, mitLeer) {
+  return (mitLeer ? `<option value="">${mitLeer}</option>` : "") + mitarbeiter.map(m => `<option value="${m.id}" ${m.id === sel ? "selected" : ""}>${esc(m.name)}${m.personalnr ? " (" + esc(m.personalnr) + ")" : " – ohne Pers.-Nr."}${m.ehemalig ? " · ausgeschieden" : ""}</option>`).join("");
+}
+async function uLaden() {
+  const [entw, frei] = await Promise.all([api("/api/leitung/unterlagen?status=entwurf"), api("/api/leitung/unterlagen"), maHolen()]);
+  uArten = entw.arten; uHochladbar = entw.hochladbar;
+  document.getElementById("uAblageAus").classList.toggle("versteckt", entw.ablage);
+  const art = document.getElementById("uArt");
+  if (!art.options.length) {
+    art.innerHTML = uHochladbar.map(a => `<option value="${a}">${esc(uArten[a])}</option>`).join("");
+    art.onchange = uHilfe;
+  }
+  const ma = document.getElementById("uMa"), alt = ma.value;
+  ma.innerHTML = uMaOptionen(null, "– automatisch über die Personalnummer –"); ma.value = alt;
+  uHilfe();
+  const e = entw.eingang;
+  document.getElementById("uEingang").innerHTML = e.nextcloud ? `Alternativ in der Nextcloud ablegen: Dateien (auch Sammel-PDFs aus dem Lohnprogramm) direkt in <b>${esc(e.unterlagen)}</b> – das Portal erkennt Art und Mitarbeiter am Namen. Das Portal holt sie alle 5 Minuten ab. <button class="lnk" onclick="uEingang()">Jetzt abholen</button>` : "";
+  // Entwürfe
+  marke("mEntw", entw.dokumente.length);
+  document.getElementById("uEntwKarte").classList.toggle("versteckt", !entw.dokumente.length);
+  document.getElementById("uEntw").innerHTML = entw.dokumente.map(d => `<tr>
+    <td><input type="checkbox" class="uMark" value="${d.id}" ${d.ma_id ? "checked" : ""} style="width:auto"></td>
+    <td><a href="/api/unterlagen/${d.id}" target="_blank">${esc(d.titel)}</a><br><span class="klein">${esc(d.hinweis)}</span></td>
+    <td><select onchange="uAendern(${d.id}, {ma_id: this.value})" style="${d.ma_id ? "" : "border-color:var(--rot)"}">${uMaOptionen(d.ma_id, "– bitte zuordnen –")}</select></td>
+    <td><select onchange="uAendern(${d.id}, {art: this.value})">${uHochladbar.map(a => `<option value="${a}" ${a === d.art ? "selected" : ""}>${esc(uArten[a])}</option>`).join("")}</select></td>
+    <td><input type="month" value="${d.zeitraum || ""}" onchange="uAendern(${d.id}, {zeitraum: this.value})" style="width:auto"></td>
+    <td><button class="lnk" onclick="uLoeschen(${d.id}, true)">Verwerfen</button></td></tr>`).join("");
+  // Freigegeben
+  const f = document.getElementById("uFilter"), fv = f.value;
+  f.innerHTML = uMaOptionen(null, "Alle Mitarbeiter"); f.value = fv; f.onchange = uLaden;
+  // Monatsfilter: sonst wird die Liste mit jeder Abrechnung länger – Standard ist der neueste Monat
+  const mf = document.getElementById("uMonatFilter"), monate = [...new Set(frei.dokumente.map(d => d.zeitraum || ""))].sort().reverse();
+  const mv = mf.dataset.gesetzt ? mf.value : (monate[0] || "*");
+  mf.innerHTML = `<option value="*">Alle Monate</option>` + monate.map(z => `<option value="${z}">${z ? uMonat(z) : "ohne Monat"}</option>`).join("");
+  mf.value = monate.includes(mv) || mv === "*" ? mv : "*"; mf.dataset.gesetzt = "1"; mf.onchange = uLaden;
+  const liste = frei.dokumente.filter(d => (!fv || String(d.ma_id) === fv) && (mf.value === "*" || (d.zeitraum || "") === mf.value));
+  api("/api/leitung/unterlagen/doppelte").then(x => {
+    const b = document.getElementById("uDoppelt");
+    b.textContent = `${x.anzahl} doppelte Dokument(e) entfernen`; b.classList.toggle("versteckt", !x.anzahl);
+  }).catch(() => {});
+  document.getElementById("uFrei").innerHTML = liste.slice(0, 300).map(d => `<tr>
+    <td>${esc(d.ma_name)}</td><td><a href="/api/unterlagen/${d.id}" target="_blank">${esc(d.titel)}</a>${d.status === "ersetzt" ? ' <span class="klein">(ältere Fassung)</span>' : ""}<br><span class="klein">${esc(d.art_text)} · ${uMonat(d.zeitraum)}</span></td>
+    <td class="klein">${new Date(d.datum).toLocaleDateString("de-DE")}</td>
+    <td class="klein">${d.erster_abruf ? new Date(d.erster_abruf).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : (d.ma_id ? "<span class='hinweis'>noch nicht</span>" : "–")} <button class="lnk" onclick="uAbrufe(${d.id})">Protokoll</button></td>
+    <td><button class="lnk" onclick="uLoeschen(${d.id})">Löschen</button></td></tr>`).join("") || `<tr><td colspan="5" class="klein">Keine</td></tr>`;
+  // Aufbewahrung
+  const a = await api("/api/leitung/unterlagen/aufbewahrung");
+  document.getElementById("uAufbKarte").classList.toggle("versteckt", !a.dokumente.length);
+  document.getElementById("uAufbInfo").textContent = `Unterlagen ausgeschiedener Mitarbeiter, älter als ${a.jahre} Jahre. Bitte prüfen und dann löschen – das Portal löscht nichts von selbst.`;
+  document.getElementById("uAufb").innerHTML = a.dokumente.map(d => `<tr><td>${esc(d.ma_name)}</td><td>${esc(d.titel)}</td><td class="klein">ausgeschieden ${new Date(d.austritt).toLocaleDateString("de-DE")}</td><td><button class="lnk" onclick="uLoeschen(${d.id})">Löschen</button></td></tr>`).join("");
+}
+function uHilfe() {
+  const art = document.getElementById("uArt").value, auto = !document.getElementById("uMa").value;
+  const was = { lohnabrechnung: "Lohnabrechnungen", stundennachweis: "Stundennachweise" }[art];
+  document.getElementById("uHilfe").textContent = was && auto ?
+    `${was}: ein Sammel-PDF aus dem Lohnprogramm genügt. Das Portal teilt es nach der Personalnummer auf und ordnet jedes Dokument dem Mitarbeiter zu. Vor der Freigabe siehst du die Zuordnung zur Kontrolle.` :
+    "Die Dateien werden dem gewählten Mitarbeiter zugeordnet. Vor der Freigabe kannst du alles prüfen.";
+}
+document.getElementById("uMa").addEventListener("change", uHilfe);
+// Ausgewählte Dateien sammeln: am Handy lässt die Dateiauswahl oft nur eine Datei je Vorgang zu –
+// jede weitere Auswahl wird deshalb zur Liste hinzugefügt statt die vorige zu ersetzen.
+let uDateien = [];
+function uListe() {
+  document.getElementById("uListe").innerHTML = uDateien.map((d, i) =>
+    `<div>${ic("datei")} ${esc(d.name)} <span class="klein">(${(d.size / 1048576).toFixed(1)} MB)</span> <button type="button" class="lnk" onclick="uDateien.splice(${i},1);uListe()">entfernen</button></div>`).join("")
+    + (uDateien.length ? `<div><b>${uDateien.length} Datei(en)</b> ausgewählt</div>` : "");
+}
+document.getElementById("uDatei").onchange = e => {
+  for (const d of e.target.files) if (!uDateien.some(x => x.name === d.name && x.size === d.size)) uDateien.push(d);
+  e.target.value = ""; uListe();
+};
+document.getElementById("uForm").onsubmit = async ev => {
+  ev.preventDefault();
+  if (!uDateien.length) { meldung("Bitte mindestens eine Datei auswählen", true); return; }
+  const f = ev.target, knopf = f.querySelector("button:not([type=button])"); knopf.disabled = true;
+  const daten = new FormData(f);
+  uDateien.forEach(d => daten.append("dateien", d, d.name));
+  try {
+    const r = await fetch("/api/leitung/unterlagen", { method: "POST", body: daten, credentials: "same-origin" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.fehler || "Fehler " + r.status);
+    meldung(`${j.ids.length} Dokument(e) eingelesen – bitte prüfen und freigeben` + (j.doppelt ? ` · ${j.doppelt} schon vorhanden, übersprungen` : ""), false, 6000); f.reset(); uDateien = []; uListe(); uLaden();
+  } catch (e) { meldung(e.message, true); } finally { knopf.disabled = false; }
+};
+async function uAendern(id, werte) {
+  try { await api(`/api/leitung/unterlagen/${id}`, { body: werte }); uLaden(); } catch (e) { meldung(e.message, true); uLaden(); }
+}
+async function uLoeschen(id, entwurf) {
+  if (!confirm(entwurf ? "Diesen Entwurf verwerfen?" : "Dokument endgültig löschen? Der Mitarbeiter sieht es danach nicht mehr. Das lässt sich nicht rückgängig machen.")) return;
+  try { await api(`/api/leitung/unterlagen/${id}/loeschen`, { body: {} }); uLaden(); } catch (e) { meldung(e.message, true); }
+}
+async function uAbrufe(id) {
+  const l = await api(`/api/leitung/unterlagen/${id}/abrufe`);
+  alert(l.length ? l.map(x => `${new Date(x.zeit).toLocaleString("de-DE")} – ${x.wer}${x.eigener ? "" : " (Leitung)"}: ${x.art}`).join("\n") : "Noch nicht abgerufen");
+}
+document.getElementById("uAlleMark").onclick = () => document.querySelectorAll(".uMark").forEach(c => c.checked = true);
+document.getElementById("uFreigeben").onclick = async () => {
+  const ids = [...document.querySelectorAll(".uMark:checked")].map(c => +c.value);
+  if (!ids.length) { meldung("Nichts markiert", true); return; }
+  if (!confirm(`${ids.length} Dokument(e) freigeben? Die Mitarbeiter sehen sie danach im Portal${"" } und bekommen eine Mail (ohne Anhang).`)) return;
+  try {
+    const r = await api("/api/leitung/unterlagen/freigeben", { body: { ids } });
+    meldung(`${r.anzahl} freigegeben` + (r.mail ? " – Mails werden verschickt" : " (Mailversand nicht eingerichtet)"), false, 5000);
+    if (r.hinweise.length) alert("Bitte beachten:\n\n" + r.hinweise.join("\n"));
+    uLaden();
+  } catch (e) { meldung(e.message, true); }
+};
+async function uEingang() {
+  try { const r = await api("/api/leitung/unterlagen/eingang", { body: {} }); meldung(`${r.eingang} Dokument(e) aus dem Eingang, ${r.plaene} Dienstplan-PDF(s) übernommen`); uLaden(); }
+  catch (e) { meldung(e.message, true); }
+}
+function marke(id, n) { const e = document.getElementById(id); if (!e) return; e.textContent = n; e.classList.toggle("versteckt", !n); }
+
+// Zugänge
+let konten = [], rollen = {}, kBearbeiten = null;
+async function kLaden() {
+  const [d] = await Promise.all([api("/api/leitung/konten"), maHolen()]);
+  konten = d.konten; rollen = d.rollen;
+  document.getElementById("kMailInfo").textContent = d.mail ? "Die Einladung geht per Mail raus, der Link wird zusätzlich angezeigt." : "Mailversand ist nicht eingerichtet (SMTP_* in der .env) – den Link bitte selbst weitergeben.";
+  const stand = k => !k.aktiv ? "<span class='klein'>deaktiviert</span>" : k.gesperrt ? "<span class='hinweis'>gesperrt (Fehlversuche)</span>" : k.stand === "eingerichtet" ? "eingerichtet" : `<span class="hinweis">${esc(k.stand)}</span>`;
+  document.getElementById("kTabelle").innerHTML = konten.map(k => `<tr><td>${esc(k.name)}<br><span class="klein">${esc(k.email)}</span></td><td>${esc(k.benutzer)}</td><td>${esc(rollen[k.rolle] || k.rolle)}</td><td>${esc(k.ma_name || "–")}</td><td>${stand(k)}</td><td class="klein">${k.letzte_anmeldung ? new Date(k.letzte_anmeldung).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "–"}</td>
+    <td><button class="lnk" onclick="kDialog(${k.id})">Bearbeiten</button>${k.aktiv ? ` · <button class="lnk" onclick="kLink(${k.id})">Neuer Link</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="7" class="klein">Noch keine Zugänge</td></tr>`;
+}
+function kDialog(id) {
+  kBearbeiten = id ? konten.find(k => k.id === id) : null;
+  const k = kBearbeiten || { name: "", benutzer: "", email: "", rolle: "mitarbeiter", ma_id: null, aktiv: true };
+  document.getElementById("dlgKTitel").textContent = id ? "Zugang bearbeiten" : "Zugang anlegen und einladen";
+  document.getElementById("kName").value = k.name;
+  const b = document.getElementById("kBenutzer"); b.value = k.benutzer; b.disabled = !!id; delete b.dataset.selbst;
+  document.getElementById("kEmail").value = k.email;
+  document.getElementById("kEmailPrivat").value = k.email_privat || "";
+  document.getElementById("kRolle").innerHTML = Object.entries(rollen).map(([r, t]) => `<option value="${r}" ${r === k.rolle ? "selected" : ""}>${esc(t)}</option>`).join("");
+  const belegt = new Set(konten.filter(x => x.ma_id && x.id !== id).map(x => x.ma_id));
+  document.getElementById("kMa").innerHTML = `<option value="">– keiner (stempelt nicht) –</option>` + mitarbeiter.filter(m => m.aktiv && !belegt.has(m.id)).map(m => `<option value="${m.id}" ${m.id === k.ma_id ? "selected" : ""}>${esc(m.name)}</option>`).join("");
+  document.getElementById("kAktiv").checked = k.aktiv;
+  document.getElementById("kAktivZeile").classList.toggle("versteckt", !id);
+  dlgK.showModal();
+}
+document.getElementById("kNeu").onclick = () => kDialog(null);
+document.getElementById("kName").oninput = e => {   // Vorschlag für den Benutzernamen: vorname.nachname
+  const b = document.getElementById("kBenutzer");
+  if (kBearbeiten || b.dataset.selbst) return;
+  b.value = e.target.value.trim().toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/\s+/g, ".").replace(/[^a-z0-9._-]/g, "");
+};
+document.getElementById("kBenutzer").oninput = e => { e.target.dataset.selbst = "1"; };
+document.getElementById("kMa").onchange = e => {   // neuer Zugang: Name aus der Mitarbeiterliste übernehmen
+  const m = mitarbeiter.find(x => x.id === +e.target.value);
+  if (kBearbeiten || !m) return;
+  document.getElementById("kName").value = m.name;
+  document.getElementById("kName").dispatchEvent(new Event("input"));
+};
+function linkZeigen(r) {
+  document.getElementById("linkFeld").value = r.link;
+  document.getElementById("linkInfo").textContent = (r.gemailt ? "Die Einladung wurde per Mail verschickt. " : "") + "Diesen Link nur an die Person selbst geben (gilt 7 Tage). Damit legt sie Passwort und Authenticator-App fest.";
+  dlgLink.showModal();
+}
+document.getElementById("linkKopieren").onclick = async () => {
+  const f = document.getElementById("linkFeld"); f.select();
+  try { await navigator.clipboard.writeText(f.value); meldung("Link kopiert"); } catch (e) { document.execCommand("copy"); }
+};
+document.getElementById("kSpeichern").onclick = async () => {
+  const v = id => document.getElementById(id).value;
+  const body = { id: kBearbeiten ? kBearbeiten.id : null, name: v("kName"), benutzer: v("kBenutzer"), email: v("kEmail"), email_privat: v("kEmailPrivat"), rolle: v("kRolle"), ma_id: v("kMa") || null, aktiv: document.getElementById("kAktiv").checked };
+  try {
+    const r = await api("/api/leitung/konto", { body });
+    dlgK.close(); document.getElementById("kBenutzer").dataset.selbst = "";
+    await kLaden();
+    if (r.link) linkZeigen(r); else meldung("Gespeichert");
+  } catch (e) { meldung(e.message, true); }
+};
+async function kLink(id) {
+  const k = konten.find(x => x.id === id);
+  if (!confirm(`Neuen Einrichtungslink für ${k.name} erzeugen?\n\nPasswort und Authenticator-App werden zurückgesetzt, ${k.name} wird auf allen Geräten abgemeldet.`)) return;
+  try { const r = await api(`/api/leitung/konto/${id}/link`, { body: {} }); await kLaden(); linkZeigen(r); }
+  catch (e) { meldung(e.message, true); }
+}
+
+// Unterweisung
+let uwl = null, uwgId = null;
+async function uwlLaden() {
+  try { uwl = await api("/api/leitung/unterweisung"); } catch (e) { meldung(e.message, true); return; }
+  const f = uwl.freigabe;
+  document.getElementById("uwStand").innerHTML = f ? `Freigegeben. Start am <b>${uwTag(f.start)}</b>, Frist für alle <b>${uwTag(f.frist)}</b>.`
+    : "<b>Noch nicht freigegeben.</b> Die Mitarbeiter sehen nichts. Lies unten die Texte und Fragen, dann gib sie frei.";
+  document.getElementById("uwStartTag").value = f ? f.start : "2027-02-01";
+  document.getElementById("uwFrist").value = f ? f.frist : "2027-03-31";
+  document.getElementById("uwFreiKnopf").textContent = f ? "Termine ändern" : "Texte freigeben und Start festlegen";
+  document.getElementById("uwFassung").textContent = "Fassung " + uwl.fassung;
+  document.getElementById("uwInhalt").innerHTML = uwl.kapitel.map((k, i) => `<h3>${i + 1}. ${esc(k.titel)}</h3>${uwText(k.text)}`).join("") +
+    `<h3>Fragen</h3><p>Bestanden ab ${uwl.noetig} von ${uwl.gesamt} Punkten. Wer darunter bleibt, muss den Test wiederholen und du bekommst eine Mail. Die Fragen wechseln: Nach jeder abgeschlossenen Unterweisung kommt im nächsten Jahr der nächste Satz.</p>` + uwl.fragen.map((satz, n) => `<h4>Satz ${n + 1} (${n + 1}. Unterweisung)</h4>` + satz.map((x, i) => `<p><b>${i + 1}. ${esc(x.frage)}</b> (${x.punkte} Punkte)</p><ul>${x.antworten.map((a, j) => `<li>${esc(a)}${j ? "" : " <b>(richtig)</b>"}</li>`).join("")}</ul><p class="klein">${esc(x.erklaerung)}</p>`).join("")).join("");
+  const offen = uwl.liste.filter(x => x.letzte && !x.letzte.gespraech_am).length, m = document.getElementById("mUw");
+  m.textContent = offen; m.classList.toggle("versteckt", !offen);
+  document.getElementById("uwListe").innerHTML = uwl.liste.map(x => {
+    const l = x.letzte, was = !x.pflicht ? "nicht nötig" : !x.faellig ? "noch nicht gestartet" : !x.offen ? `<span style="color:var(--gruen)">erledigt</span>` : x.bestanden ? "Test bestanden, Abschluss fehlt"
+      : x.gelesen === null ? "nicht begonnen" : `${x.gelesen} von ${uwl.kapitel.length} Kapiteln gelesen`;
+    const fehl = x.fehlversuche.length ? `<br><span class="hinweis">Nicht bestanden: ${x.fehlversuche.map(v => `${uwTag(v.am)} mit ${v.punkte} von ${v.gesamt} Punkten`).join(", ")}</span>` : "";
+    return `<tr><td>${esc(x.name)}</td><td><input type="checkbox" style="width:auto" aria-label="${esc(x.name)} muss teilnehmen" ${x.pflicht ? "checked" : ""} onchange="uwPflicht(${x.ma_id}, this)"></td><td>${x.ueberfaellig ? '<b style="color:var(--rot)">überfällig</b><br>' : ""}${was}${fehl}</td><td>${x.faellig ? uwTag(x.faellig) : "–"}</td>
+      <td>${l ? `${uwTag(l.am)}<br><span class="klein">${l.punkte} von ${l.gesamt} Punkten, Versuch ${l.versuche}</span>${l.rueckfrage ? `<br><span class="hinweis">Rückfrage: ${esc(l.rueckfrage)}</span>` : ""}` : "–"}</td>
+      <td>${!l ? "–" : l.gespraech_am ? `${uwTag(l.gespraech_am)}, ${esc(l.gespraech_von)}<br><a href="/api/unterlagen/${l.dokument_id}" target="_blank">Nachweis (PDF)</a>` : `<button onclick="uwgOeffnen(${l.id})">Gespräch eintragen</button>`}</td></tr>`;
+  }).join("");
+}
+async function uwPflicht(ma_id, feld) {
+  try { await api("/api/leitung/unterweisung/teilnahme", { body: { ma_id, pflicht: feld.checked } }); meldung("Gespeichert"); }
+  catch (e) { meldung(e.message, true); }
+  uwlLaden();
+}
+document.getElementById("uwFrei").onsubmit = async ev => {
+  ev.preventDefault();
+  const start = document.getElementById("uwStartTag").value, frist = document.getElementById("uwFrist").value;
+  if (!uwl.freigabe && !confirm("Hast du die Texte und Fragen gelesen und gibst sie frei?")) return;
+  try { await api("/api/leitung/unterweisung/freigeben", { body: { start, frist } }); meldung("Gespeichert"); uwlLaden(); }
+  catch (e) { meldung(e.message, true); }
+};
+function uwgOeffnen(id) {
+  const x = uwl.liste.find(y => y.letzte && y.letzte.id === id);
+  uwgId = id;
+  document.getElementById("uwgTitel").textContent = "Gespräch mit " + x.name;
+  document.getElementById("uwgFrage").textContent = x.letzte.rueckfrage ? "Rückfrage: " + x.letzte.rueckfrage : "";
+  document.getElementById("uwgDatum").value = lokalFeld(new Date().toISOString()).slice(0, 10);
+  document.getElementById("uwgVon").value = uwl.name;
+  document.getElementById("uwgNotiz").value = "";
+  dlgUw.showModal();
+}
+document.getElementById("uwGespraech").onsubmit = async ev => {
+  ev.preventDefault();
+  const w = id => document.getElementById(id).value, b = ev.target.querySelector("button");
+  b.disabled = true;
+  try {
+    await api(`/api/leitung/unterweisung/${uwgId}/gespraech`, { body: { datum: w("uwgDatum"), von: w("uwgVon"), notiz: w("uwgNotiz") } });
+    dlgUw.close(); meldung("Eingetragen, der PDF-Nachweis ist erstellt"); uwlLaden();
+  } catch (e) { meldung(e.message, true); }
+  finally { b.disabled = false; }
+};
+
+async function protokoll() {
+  const p = await api("/api/leitung/protokoll");
+  document.getElementById("protokoll").innerHTML = p.map(x => `<tr><td>${new Date(x.zeit).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}</td><td>${esc(x.wer)}</td><td>${esc(x.aktion)}</td><td class="klein">${esc(x.details)}</td></tr>`).join("");
+}
+
+uebersicht().catch(e => meldung(e.message, true));
+api("/api/leitung/unterlagen?status=entwurf").then(d => marke("mEntw", d.dokumente.length)).catch(() => {});
+setInterval(() => { if (!document.getElementById("s-uebersicht").classList.contains("versteckt")) uebersicht().catch(() => {}); }, 60000);
+</script>
+</body>
+</html>

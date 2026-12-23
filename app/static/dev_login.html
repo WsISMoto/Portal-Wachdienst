@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testanmeldung</title><link rel="stylesheet" href="/static/style.css"></head>
+<body><div class="kopf"><h1>Portal Wachdienst · Testanmeldung</h1></div>
+<main style="max-width:420px;margin:20px auto;padding:0 16px">
+<div class="karte"><p class="hinweis">DEV_LOGIN ist eingeschaltet. Diese Anmeldung ohne Passwort ist nur zum Ausprobieren gedacht und im Betrieb abgeschaltet.</p>
+<form method="post" action="/auth/dev">
+<label>Benutzername</label><input name="user" required autocapitalize="none">
+<label>Anzeigename</label><input name="name">
+<label>Rolle (nur bei neuem Zugang)</label>
+<select name="rolle"><option value="mitarbeiter">Mitarbeiter</option><option value="revierleiter">Revierleiter</option><option value="leitung">Leitung</option></select>
+<button style="margin-top:14px;width:100%">Anmelden</button></form>
+<p class="klein"><a href="/auth/login">Zur normalen Anmeldung</a></p></div></main></body></html>

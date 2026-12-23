@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1F4E79">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Portal Wachdienst">
+<title>Portal Wachdienst</title>
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  main { max-width: 560px; margin: 0 auto; padding: 14px 16px 40px; }
+  .gross { font-size: 44px; font-weight: 500; line-height: 1; margin: 12px 0 6px; letter-spacing: -.01em; }
+  .gross:empty { display: none; }
+  .gross small { font-size: 17px; font-weight: 400; color: var(--grau); }
+  .balken { height: 6px; border-radius: 3px; background: var(--weich); margin: 14px 0 6px; overflow: hidden; }
+  .balken i { display: block; height: 100%; background: var(--blau); border-radius: 3px; }
+  @media (prefers-color-scheme: dark) { .balken i { background: var(--blau-hell); } }
+  .skala { display: flex; justify-content: space-between; font-size: 12px; color: var(--grau); }
+  .stempel { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 20px; }
+  .schichtzeile { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--linie); font-size: 14px; }
+  .schichtzeile button { padding: 6px 10px; font-size: 13px; }
+  .stempel button { padding: 14px; font-size: 17px; }
+  /* echter Rand statt inset-Schatten: manche Android-Builds (z. B. LineageOS) zeichnen den Schatten nicht */
+  .stempel button.bereit { padding: 10px; font-size: 16px; font-weight: 500; background: var(--karte); color: var(--text); border: 1px solid var(--rand); }
+  .stempel button.bereit::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--orange); margin-right: 8px; vertical-align: 1px; }
+  .stempel button.bereit.ende { border: 2px solid var(--orange); padding: 9px; }
+  .stempel button.pause::before { background: var(--blau); }
+  .stempel button.pause.ende { border-color: var(--blau); }
+  .ort { font-size: 13px; color: var(--grau); margin-top: 16px; padding-left: 24px; min-height: 18px;
+    background: no-repeat 0 1px / 16px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236B7487' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z'/%3E%3Ccircle cx='12' cy='10' r='3'/%3E%3C/svg%3E"); }
+  .verlauf div { display: flex; gap: 16px; padding: 8px 0; border-top: 1px solid var(--linie); font-size: 14px; }
+  .verlauf div:first-child { border-top: 0; }
+  .verlauf div b { flex: 0 0 44px; font-weight: 500; }
+  .verlauf div span { color: var(--text2); }
+  .zahlen { display: grid; grid-template-columns: 1fr 1fr; }
+  .zahlen > div + div { border-left: 1px solid var(--linie); padding-left: 20px; }
+  .zahlen b { display: block; font-size: 22px; font-weight: 500; margin: 2px 0; }
+  .tabs { display: flex; gap: 4px; margin: -14px -16px 16px; padding: 0 8px; background: var(--karte); box-shadow: 0 1px 0 var(--linie); overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { flex: 0 0 auto; background: none; color: var(--text2); border-radius: 0; padding: 12px 8px 10px; font-size: 14px; font-weight: 400; white-space: nowrap; border-bottom: 2px solid transparent; }
+  .tabs button.an { color: var(--blau); border-bottom-color: var(--blau); font-weight: 500; }
+  @media (prefers-color-scheme: dark) { .tabs button.an { color: #8DBBE6; border-bottom-color: var(--blau-hell); } }
+  .tabs button:active { transform: none; }
+  .antrag { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--linie); font-size: 14px; }
+  .s-offen { color: var(--orange); } .s-genehmigt, .s-kenntnis { color: var(--gruen); } .s-abgelehnt { color: var(--rot); }
+  dialog { border: 0; border-radius: var(--radius); padding: 20px; max-width: 420px; width: 92vw; background: var(--karte); color: var(--text); }
+  dialog::backdrop { background: rgba(0,0,0,.4); }
+  .kopf button.kopfknopf { background: none; color: #fff; padding: 0; font-size: 14px; font-weight: 400; opacity: .85; }
+</style>
+</head>
+<body>
+<div class="kopf"><h1>Portal Wachdienst</h1><a href="/leitung" id="zurLeitung" class="versteckt">Leitung</a><button class="kopfknopf" id="bZugang">Mein Zugang</button><a href="/auth/logout">Abmelden</a></div>
+<dialog id="dlgPw"><h3>Mein Zugang</h3>
+  <label>Meine E-Mail-Adresse (Benachrichtigungen und Anmeldung)</label>
+  <input id="pwEmail" type="email" autocomplete="email">
+  <label>Private E-Mail-Adresse (für Mitteilungen nach einem Austritt, optional)</label>
+  <input id="pwPrivat" type="email">
+  <button class="zweit" id="pwPrivatSp" style="margin-top:8px">E-Mail-Adressen speichern</button>
+  <h3 style="margin-top:20px">Passwort ändern</h3>
+  <input type="text" id="pwBenutzer" autocomplete="username" hidden>
+  <label>Bisheriges Passwort</label><input id="pwAlt" type="password" autocomplete="current-password">
+  <label>Neues Passwort (mind. 10 Zeichen)</label><input id="pwNeu" type="password" autocomplete="new-password">
+  <label>Neues Passwort wiederholen</label><input id="pwNeu2" type="password" autocomplete="new-password">
+  <label>Code aus der Authenticator-App</label><input id="pwCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
+  <p class="klein">Danach bist du auf allen anderen Geräten abgemeldet.</p>
+  <div class="reihe" style="margin-top:12px"><button id="pwSpeichern">Passwort ändern</button><button class="zweit" onclick="dlgPw.close()">Schließen</button></div>
+  <p class="klein"><a href="/datenschutz" target="_blank">Datenschutzhinweis</a></p>
+</dialog>
+<dialog id="dlgNt"><h3 id="ntTitel">Zeit nachtragen</h3>
+  <p class="klein" id="ntBisher"></p>
+  <label>Kommen</label><input type="datetime-local" id="ntKommen">
+  <label>Gehen</label><input type="datetime-local" id="ntGehen">
+  <div class="klein" id="ntDauer" style="margin-top:6px"></div>
+  <label>Grund</label><input id="ntGrund" maxlength="500" placeholder="z. B. Ausstempeln vergessen">
+  <p class="klein">Die Leitung bekommt den Nachtrag zur Bestätigung. Erst danach zählt die Zeit.</p>
+  <div class="reihe" style="margin-top:12px"><button id="ntSenden">Nachtrag senden</button><button class="zweit" onclick="dlgNt.close()">Abbrechen</button></div>
+  <div id="ntLoeschenZeile" class="reihe versteckt" style="margin-top:8px"><button id="ntLoeschen" class="rot">Schicht löschen …</button></div>
+</dialog>
+<main>
+  <div class="banner versteckt" id="banner"></div>
+  <div class="tabs" id="tabs"><button data-tab="stempeln" class="an">Stempeln</button><button data-tab="antrag">Antrag</button><button data-tab="monat">Mein Monat</button><button data-tab="plan">Dienstplan<span class="marke versteckt" id="mPlan"></span></button><button data-tab="unterlagen">Unterlagen<span class="marke versteckt" id="mUnt"></span></button><button data-tab="brett">Info<span class="marke versteckt" id="mBrett"></span></button><button data-tab="unterweisung" class="versteckt" id="tabUw">Unterweisung<span class="marke versteckt" id="mUw"></span></button></div>
+
+  <section id="t-stempeln">
+    <div id="uwHinweis"></div>
+    <div id="vertretungen"></div>
+    <div id="urlaubaend"></div>
+    <div id="arbeitszeitanfragen"></div>
+    <div id="offenedienste"></div>
+    <div class="karte">
+      <div class="klein" id="name"></div><div class="st" id="statusText"></div>
+      <div class="gross" id="dauer"></div>
+      <div class="klein" id="schichtInfo"></div>
+      <div class="versteckt" id="fortschritt"><div class="balken"><i id="balken"></i></div><div class="skala"><span id="skVon"></span><span id="skRest"></span><span id="skBis"></span></div></div>
+      <div class="stempel"><button id="bAuto">…</button><button id="bPause" class="bereit pause versteckt">Pause</button><button id="bBereit" class="bereit">Bereitschaft</button></div>
+      <div class="klein versteckt" id="bereitInfo" style="margin-top:8px"></div>
+      <div class="banner versteckt" id="vergessen" style="margin-top:12px"></div>
+      <div class="ort" id="ort">Standort wird ermittelt …</div>
+    </div>
+    <div class="karte versteckt" id="verlaufKarte"><h2>Verlauf dieser Schicht</h2><div class="verlauf" id="verlauf"></div><div class="hinweis" id="hinweise"></div></div>
+    <div class="karte"><div class="zahlen">
+      <div><span class="klein">Nächste Schicht</span><b id="naechste">–</b><span class="klein" id="naechste2"></span></div>
+      <div><span class="klein">Resturlaub</span><b id="urlaub">–</b><span class="klein" id="urlaub2">Tage</span></div>
+    </div><div class="hinweis versteckt" id="urlaubHinweis" style="margin-top:10px"></div></div>
+  </section>
+
+  <section id="t-antrag" class="versteckt">
+    <div class="karte"><h2>Neuer Antrag</h2>
+      <label>Art</label>
+      <select id="aArt"></select>
+      <div class="reihe"><div><label>Von</label><input type="date" id="aVon"></div><div><label>Bis</label><input type="date" id="aBis"></div></div>
+      <div class="klein" id="aTage" style="margin-top:8px"></div>
+      <div class="versteckt" id="aKrank" style="margin-top:8px"><div class="klein">Bei „Krank“ brauchst du keinen Grund anzugeben, nur ab wann und voraussichtlich bis wann.</div>
+        <label>Krankschreibung (AU) vom Arzt vorhanden?</label>
+        <select id="aAu"><option value="">– bitte wählen –</option><option value="ja">Ja, ich war beim Arzt</option><option value="nein">Nein (noch nicht)</option></select></div>
+      <label>Bemerkung (optional)</label><input id="aBem" maxlength="500">
+      <div id="aListe"></div>
+      <button id="aHinzu" class="zweit" style="margin-top:14px;width:100%">+ Weiteren Zeitraum hinzufügen</button>
+      <button id="aSenden" style="margin-top:8px;width:100%">Antrag senden</button>
+    </div>
+    <div class="karte"><h2>Meine Anträge</h2><div id="antraege" class="klein">Noch keine</div></div>
+    <div class="karte"><h2>Meine Nachträge</h2><div id="nachtraege" class="klein">Noch keine</div>
+      <p class="klein">Stempeln vergessen? Unter „Mein Monat“ die Zeit nachtragen oder eine Schicht ändern.</p></div>
+  </section>
+
+  <section id="t-monat" class="versteckt">
+    <div class="karte"><div class="reihe"><input type="month" id="mMonat"></div>
+      <div class="zahlen" style="margin-top:12px">
+        <div><span class="klein">Gearbeitet</span><b id="mIst">–</b></div><div><span class="klein">Nacht</span><b id="mNacht">–</b></div>
+        <div><span class="klein">Sonn-/Feiertag</span><b id="mSoFe">–</b></div>
+        <div><span class="klein">davon Bereitschaft</span><b id="mBereit">–</b></div>
+      </div></div>
+    <div class="karte"><div class="reihe" style="align-items:center"><h2 style="margin:0;flex:1">Meine Schichten</h2><button id="mNachtrag" class="zweit" style="flex:0 0 auto">Zeit nachtragen</button></div>
+      <div id="mSchichten"></div>
+      <p class="klein" id="mInfo">Stempeln vergessen oder falsch gestempelt? „Zeit nachtragen“ bzw. „Ändern“ (dort auch löschen) – die Leitung bestätigt den Nachtrag, dann zählt er.</p></div>
+  </section>
+
+  <section id="t-plan" class="versteckt"><div id="planListe"></div></section>
+
+  <section id="t-unterlagen" class="versteckt">
+    <div id="untListe"></div>
+    <div class="karte"><a class="knopf zweit" href="/api/ich/unterlagen.zip" id="untZip">Alle Unterlagen als ZIP herunterladen</a>
+      <p class="klein">Jeder Abruf wird protokolliert. Die Lohnunterlagen bewahrt die Firma zusätzlich selbst auf.</p></div>
+  </section>
+
+  <section id="t-brett" class="versteckt"><div id="brett"></div></section>
+
+  <section id="t-unterweisung" class="versteckt"><div id="uw"></div></section>
+</main>
+
+<script src="/static/common.js"></script>
+<script src="/static/brett.js"></script>
+<script src="/static/unterweisung.js"></script>
+<script>
+let ich = null, ort = null, ortAdresse = "", uhrTimer = null;
+
+const TABS = ["stempeln", "antrag", "monat", "plan", "unterlagen", "brett", "unterweisung"];
+function tab(name) {
+  if (name === "unterweisung") uwLaden(); else uwVerlassen().catch(e => meldung(e.message, true));
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("an", b.dataset.tab === name));
+  TABS.forEach(t => document.getElementById("t-" + t).classList.toggle("versteckt", t !== name));
+  if (name === "monat") monatLaden();
+  if (name === "plan" || name === "unterlagen") unterlagenLaden();
+  if (name === "brett") brettZeigen("brett");
+  try { sessionStorage.setItem("tab", name); } catch (e) {}
+}
+function marke(id, n) { const e = document.getElementById(id); e.textContent = n; e.classList.toggle("versteckt", !n); }
+function brettGelesen() { marke("mBrett", 0); }
+
+// Dienstplan und Unterlagen
+const PLAN_ARTEN = ["dienstplan", "gesamtplan"];
+function dokZeile(d) {
+  const zr = d.zeitraum ? d.zeitraum.split("-").reverse().join("/") : "";
+  return `<div class="dok"><div class="text"><b>${esc(d.titel)}${d.neu ? '<span class="marke">neu</span>' : ""}</b>
+    <span class="klein">${d.status === "ersetzt" ? "ältere Fassung · " : ""}${zr && !d.titel.includes(zr) ? zr + " · " : ""}bereitgestellt ${new Date(d.datum).toLocaleDateString("de-DE")}</span></div>
+    <div class="knopfe"><a class="knopf" href="/api/unterlagen/${d.id}" target="_blank" onclick="setTimeout(unterlagenLaden, 1500)">Ansehen</a>
+    <a class="knopf zweit" href="/api/unterlagen/${d.id}?download=1" download onclick="herunterladen(event, this.href).then(unterlagenLaden)">${ic("laden")} Herunterladen</a></div></div>`;
+}
+function alleGelesen(liste) {
+  const n = liste.filter(x => x.neu).length;
+  return n ? `<div class="reihe" style="margin-bottom:12px"><button class="zweit" onclick="alleGelesenSetzen()">Alle als gelesen markieren (${n} neu)</button></div>` : "";
+}
+async function alleGelesenSetzen() {
+  try { await api("/api/ich/unterlagen/gelesen", { body: {} }); unterlagenLaden(); } catch (e) { meldung(e.message, true); }
+}
+async function unterlagenLaden() {
+  let d;
+  try { d = await api("/api/ich/unterlagen"); } catch (e) { meldung(e.message, true); return; }
+  document.getElementById("pwPrivat").value = d.email_privat || "";
+  document.getElementById("pwEmail").value = d.email || "";
+  const plaene = d.dokumente.filter(x => PLAN_ARTEN.includes(x.art));
+  const eigene = plaene.filter(x => x.art === "dienstplan" && x.status === "freigegeben");
+  const gesamt = plaene.filter(x => x.art === "gesamtplan" && x.status === "freigegeben");
+  const alt = plaene.filter(x => x.status === "ersetzt");
+  document.getElementById("planListe").innerHTML =
+    alleGelesen(eigene) + `<div class="karte"><h2>Mein Dienstplan</h2>${eigene.map(dokZeile).join("") || '<span class="klein">Noch kein Plan bereitgestellt</span>'}</div>` +
+    (gesamt.length ? `<div class="karte"><h2>Gesamtplan (nur Revierleiter und Leitung)</h2>${gesamt.map(dokZeile).join("")}</div>` : "") +
+    (alt.length ? `<details class="karte"><summary class="klein">Ältere Fassungen (${alt.length})</summary>${alt.map(dokZeile).join("")}</details>` : "") +
+    `<p class="klein">Den Plan bekommst du weiterhin auch per Mail. Du siehst nur deine eigenen Schichten.</p>`;
+  const rest = d.dokumente.filter(x => !PLAN_ARTEN.includes(x.art) && x.status === "freigegeben");
+  const gruppen = {};
+  rest.forEach(x => (gruppen[x.art_text] = gruppen[x.art_text] || []).push(x));
+  document.getElementById("untListe").innerHTML = alleGelesen(rest) + (Object.keys(gruppen).length ?
+    Object.entries(gruppen).map(([t, l]) => `<div class="karte"><h2>${esc(t)}</h2>${l.map(dokZeile).join("")}</div>`).join("") :
+    `<div class="karte klein">Noch keine Unterlagen</div>`);
+  document.getElementById("untZip").classList.toggle("versteckt", !d.dokumente.some(x => x.status === "freigegeben" && x.art !== "gesamtplan"));
+  marke("mPlan", eigene.filter(x => x.neu).length);
+  marke("mUnt", rest.filter(x => x.neu).length);
+}
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => tab(b.dataset.tab));
+
+// shortcut: nutzt nur den Plan-Eintrag von heute; nach Mitternacht verschwindet der Balken einer Nachtschicht,
+// bei Bedarf den Eintrag des Vortags mitliefern
+function fortschritt() {
+  const s = ich && ich.schicht, h = ich && ich.heute, el = document.getElementById("fortschritt");
+  const von = h && h.start && Date.parse(h.start), bis = h && h.ende && Date.parse(h.ende), jetzt = Date.now();
+  const zeigen = !!(s && s.offen && von && bis > von && jetzt >= von - 3600000 && jetzt <= bis + 3600000);
+  el.classList.toggle("versteckt", !zeigen);
+  if (!zeigen) return;
+  const anteil = Math.min(1, Math.max(0, (jetzt - von) / (bis - von)));
+  document.getElementById("balken").style.width = (anteil * 100).toFixed(1) + "%";
+  document.getElementById("skVon").textContent = uhr(h.start);
+  document.getElementById("skBis").textContent = uhr(h.ende);
+  document.getElementById("skRest").textContent = jetzt < bis ? "noch " + hm((bis - jetzt) / 60000) + " Std." : "Planende erreicht";
+}
+function dauer() {
+  fortschritt();
+  const s = ich && ich.schicht;
+  if (!s || !s.offen) { document.getElementById("dauer").textContent = ""; return; }
+  const w = s.werte, seit = (Date.now() - ladeZeit) / 60000;
+  const zusatz = ich.zustand === "pause" ? 0 : seit;
+  document.getElementById("dauer").innerHTML = hm(w.arbeit + zusatz) + "<small> Std.</small>";
+}
+let ladeZeit = Date.now();
+function planText(p) {
+  if (!p) return "–";
+  if (!p.start) return p.name;
+  return datumKurz(p.start) + " · " + p.name;
+}
+async function laden() {
+  try { ich = await api("/api/ich"); ladeZeit = Date.now(); }
+  catch (e) { document.getElementById("statusText").textContent = e.message; document.getElementById("bAuto").disabled = true; return; }
+  document.getElementById("zurLeitung").classList.toggle("versteckt", !ich.leitung);
+  marke("mBrett", ich.brett_neu);
+  const uwi = ich.unterweisung;   // leer, solange die Leitung sie nicht freigegeben hat
+  if (uwi && uwi.laeuft && !uwOffen) {   // Seite verlassen oder neu geladen: automatische Zeit beenden
+    try { await api("/api/ich/unterweisung/ende", { body: {} }); return laden(); } catch (e) { meldung(e.message, true); }
+  }
+  document.getElementById("tabUw").classList.toggle("versteckt", !uwi);
+  marke("mUw", uwi && uwi.offen ? 1 : 0);
+  document.getElementById("uwHinweis").innerHTML = uwi && uwi.offen ? `<div class="karte banner"><b>Jährliche Unterweisung ${uwi.ueberfaellig ? "überfällig" : "offen"}</b><br>
+    ${uwi.ueberfaellig ? "Fällig war sie am" : "Bitte bis"} ${new Date(uwi.faellig).toLocaleDateString("de-DE")}${uwi.ueberfaellig ? "" : " erledigen"}. Sie zählt als Arbeitszeit.
+    <div class="reihe" style="margin-top:8px"><button onclick="tab('unterweisung')">Zur Unterweisung</button></div></div>` : "";
+  const bn = document.getElementById("banner");
+  if (ich.ehemalig) {   // nach dem Austritt: nur noch Unterlagen
+    bn.innerHTML = `Dein Zugang endet am <b>${new Date(ich.zugriff_bis).toLocaleDateString("de-DE")}</b>. Bitte lade bis dahin deine Unterlagen herunter („Alle Unterlagen als ZIP“). Hinterlege unter „Mein Zugang“ eine private E-Mail-Adresse, damit wir dich erreichen.`;
+    bn.classList.remove("versteckt");
+    document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("versteckt", b.dataset.tab !== "unterlagen"));
+    tab("unterlagen");
+    return;
+  }
+  if (ich.austritt) {
+    bn.innerHTML = `Dein letzter Arbeitstag ist der <b>${new Date(ich.austritt).toLocaleDateString("de-DE")}</b>. Danach siehst du im Portal nur noch deine Unterlagen (bis ${new Date(ich.zugriff_bis).toLocaleDateString("de-DE")}). Bitte hinterlege unter „Mein Zugang“ eine private E-Mail-Adresse.`;
+    bn.classList.remove("versteckt");
+  } else bn.classList.add("versteckt");
+  document.getElementById("name").textContent = ich.name;
+  const st = document.getElementById("statusText");
+  const br = ich.bereitschaft_seit;
+  st.innerHTML = `<span class="punkt st-${ich.status}"></span><b>${ich.zustand === "aus" ? (br ? "Bereitschaft" : "Nicht eingestempelt") : ich.zustand === "pause" ? "In Pause" : "Eingestempelt"}</b>`;
+  const a = document.getElementById("bAuto");
+  a.textContent = ich.zustand === "aus" ? "Kommen" : "Gehen";
+  a.className = ich.zustand === "aus" ? "gruen" : "rot";
+  a.disabled = false;
+  const bp = document.getElementById("bPause");   // Pause gibt es nur im Dienst
+  bp.classList.toggle("versteckt", ich.zustand === "aus");
+  bp.textContent = ich.zustand === "pause" ? "Pause beenden" : "Pause";
+  bp.className = "bereit pause" + (ich.zustand === "pause" ? " ende" : "") + (ich.zustand === "aus" ? " versteckt" : "");
+  bp.disabled = false;
+  // Bereitschaft: vor dem Dienst endet sie mit „Kommen“, im Dienst mit „Bereitschaft Ende“ oder „Gehen“
+  const bb = document.getElementById("bBereit"), bi = document.getElementById("bereitInfo");
+  bb.textContent = br ? "Bereitschaft Ende" : "Bereitschaft";
+  bb.className = br ? "bereit ende" : "bereit";
+  bb.disabled = false;
+  bi.innerHTML = br ? `Bereitschaft seit <b>${datumKurz(br)} ${uhr(br)} Uhr</b>. ` + (ich.zustand === "aus"
+    ? "„Kommen“ beendet die Bereitschaft (Einsatz beginnt)." : "„Bereitschaft Ende“ = wieder normaler Dienst; „Gehen“ beendet beides.") : "";
+  bi.classList.toggle("versteckt", !br);
+  // Seit mehr als 16 Stunden eingestempelt: wahrscheinlich Ausstempeln vergessen
+  const vg = document.getElementById("vergessen"), seit = ich.eingestempelt_seit && new Date(ich.eingestempelt_seit);
+  if (seit && Date.now() - seit > 16 * 3600000) {
+    vg.innerHTML = `Du bist seit <b>${datumKurz(ich.eingestempelt_seit)} ${uhr(ich.eingestempelt_seit)} Uhr</b> eingestempelt. Ausstempeln vergessen?<div class="reihe" style="margin-top:8px"><button class="gruen" onclick="neueSchicht()">Jetzt neu kommen</button><button class="zweit" onclick="nachtragOffen()">Gehen nachtragen</button></div><span class="klein">„Jetzt neu kommen“ beginnt eine neue Schicht – trage danach bei der alten Schicht die Gehen-Zeit nach.</span>`;
+    vg.classList.remove("versteckt");
+  } else vg.classList.add("versteckt");
+  const h = ich.heute;
+  document.getElementById("schichtInfo").textContent = h ? "Heute laut Dienstplan: " + h.name + (h.start ? " " + uhr(h.start) + " – " + uhr(h.ende) : "") : "";
+  const vk = document.getElementById("verlaufKarte");
+  if (ich.schicht) {
+    vk.classList.remove("versteckt");
+    document.getElementById("verlauf").innerHTML = ich.schicht.verlauf.map(v => `<div><b>${esc(v.zeit)}</b><span>${esc(ART_TEXT[v.art])} · ${esc(QUELLE_TEXT[v.quelle])}${v.adresse ? " · " + esc(v.adresse) : ""}</span></div>`).join("");
+    document.getElementById("hinweise").textContent = ich.schicht.hinweise.join(" · ");
+  } else vk.classList.add("versteckt");
+  const n = ich.naechste;
+  document.getElementById("naechste").textContent = n ? datumKurz(n.start) : "–";
+  document.getElementById("naechste2").textContent = n ? n.name + " " + uhr(n.start) + " – " + uhr(n.ende) : "kein Dienstplan";
+  const uk = ich.urlaub || {};
+  document.getElementById("urlaub").textContent = zahl(ich.resturlaub);
+  document.getElementById("urlaub2").textContent = "Tage" + (uk.uebertrag_offen ? ` (davon ${zahl(uk.uebertrag_offen)} aus ${uk.jahr - 1})` : "") + (uk.beantragt ? ` · ${zahl(uk.beantragt)} beantragt` : "");
+  const uh = document.getElementById("urlaubHinweis");
+  uh.textContent = uk.hinweis || ""; uh.classList.toggle("versteckt", !uk.hinweis);
+  const sel = document.getElementById("aArt"), alt = sel.value;
+  sel.innerHTML = (ich.arten || []).map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+  if (alt && [...sel.options].some(o => o.value === alt)) sel.value = alt;
+  document.getElementById("antraege").innerHTML = ich.antraege.length ? ich.antraege.map(x =>
+    `<div class="antrag"><span>${esc(x.art)} ${new Date(x.von).toLocaleDateString("de-DE")} – ${new Date(x.bis).toLocaleDateString("de-DE")}${x.au ? " · AU: " + x.au : ""}${x.au === "nein" ? ` <button class="lnk" onclick="auNachreichen(${x.id})">AU jetzt vorhanden</button>` : ""}</span><span class="s-${x.status}">${{ offen: "offen", genehmigt: "genehmigt", abgelehnt: "abgelehnt", kenntnis: "erhalten" }[x.status]}</span></div>`).join("") : "Noch keine";
+  document.getElementById("vertretungen").innerHTML = (ich.vertretungen || []).map(v => `
+    <div class="karte banner"><b>Vertretung gesucht</b><br>${esc(v.name)} (${esc(v.code)}) · ${datumKurz(v.start)} ${uhr(v.start)} – ${uhr(v.ende)} Uhr<br>
+      <span class="klein">Antwort bis ${datumKurz(v.frist)} ${uhr(v.frist)} Uhr möglich, danach plant die Leitung anders. Eingetragen wird erst durch die Leitung.</span>
+      ${v.antwort !== "offen" ? `<div style="margin-top:6px"><b>Deine Antwort: ${v.antwort === "ja" ? "Kann übernehmen" : "Geht leider nicht"}</b></div>` : ""}
+      <div class="reihe" style="margin-top:8px"><button class="gruen" onclick="vertretungAntwort(${v.id},'ja')">Kann übernehmen</button><button class="zweit" onclick="vertretungAntwort(${v.id},'nein')">Geht leider nicht</button></div></div>`).join("");
+  document.getElementById("urlaubaend").innerHTML = (ich.urlaub_aenderungen || []).map(v => `
+    <div class="karte banner"><b>Urlaub ändern?</b><br>Die Planung möchte deinen genehmigten Urlaub ${datumKurz(v.von)}${v.bis !== v.von ? " – " + datumKurz(v.bis) : ""} im Dienstplan ändern.${v.grund ? "<br>Grund: " + esc(v.grund) : ""}<br>
+      <span class="klein">Ohne deine Zustimmung bleibt der Urlaub unverändert.</span>
+      <div class="reihe" style="margin-top:8px"><button class="gruen" onclick="urlaubAenderung(${v.id},'ja')">Einverstanden</button><button class="zweit" onclick="urlaubAenderung(${v.id},'nein')">Nein</button></div></div>`).join("");
+  document.getElementById("arbeitszeitanfragen").innerHTML = (ich.arbeitszeit_anfragen || []).map(v => `
+    <div class="karte banner"><b>Zusätzlicher Dienst?</b><br>Die Planung möchte dich am ${datumKurz(v.datum)} für <b>${esc(v.code)}</b> einteilen. Damit liegt deine Arbeitszeit über dem erlaubten Schnitt von 8 Stunden je Werktag.<br><span class="klein">${esc(v.text)}</span><br>
+      <span class="klein">Deine Zustimmung ist freiwillig. Ohne sie wirst du für diesen Dienst nicht eingeteilt.</span>
+      <div class="reihe" style="margin-top:8px"><button class="gruen" onclick="arbeitszeitAntwort(${v.id},'ja')">Einverstanden</button><button class="zweit" onclick="arbeitszeitAntwort(${v.id},'nein')">Nein</button></div></div>`).join("");
+  document.getElementById("offenedienste").innerHTML = (ich.offene_dienste || []).length ? `<div class="karte"><h2>Offene Dienste</h2>
+    <div class="klein" style="margin-bottom:6px">Du kannst dich freiwillig melden – die Leitung bestätigt, erst dann steht der Dienst in deinem Plan.</div>` +
+    ich.offene_dienste.map(o => `<div class="antrag"><span><b>${esc(o.code)}</b> ${esc(o.name)}<br>${datumKurz(o.datum)} · ${esc(o.start)}–${esc(o.ende)} Uhr</span>` +
+      (!o.meldung ? `<button class="gruen" onclick="dienstMelden('${o.datum}','${esc(o.code)}')">Ich übernehme</button>`
+        : o.meldung.status === "bestaetigt" ? `<span class="s-genehmigt">bestätigt</span>`
+        : `<span class="s-offen">angefragt</span> <button class="zweit" onclick="dienstZurueck(${o.meldung.id})">Zurückziehen</button>`) + `</div>`).join("") + `</div>` : "";
+  const NT_STATUS = { offen: "offen", genehmigt: "eingetragen", abgelehnt: "abgelehnt", zurueckgezogen: "zurückgezogen" };
+  document.getElementById("nachtraege").innerHTML = (ich.nachtraege || []).length ? ich.nachtraege.map(x =>
+    `<div class="antrag"><span>${datumKurz(x.kommen)} ${uhr(x.kommen)} – ${datumKurz(x.gehen) !== datumKurz(x.kommen) ? datumKurz(x.gehen) + " " : ""}${uhr(x.gehen)}${x.antwort ? "<br>„" + esc(x.antwort) + "“" : ""}</span><span class="s-${x.status === "zurueckgezogen" ? "abgelehnt" : x.status}">${NT_STATUS[x.status]}${x.status === "offen" ? ` <button class="lnk" onclick="ntZurueck(${x.id})">zurückziehen</button>` : ""}</span></div>`).join("") : "Noch keine";
+  dauer();
+}
+async function neueSchicht() {
+  if (!confirm("Neue Schicht beginnen? Die alte Schicht bleibt offen – bitte dort danach die Gehen-Zeit nachtragen.")) return;
+  await stempeln("neu");
+}
+async function nachtragOffen() {   // offene (alte) Schicht im passenden Monat suchen und Ändern-Dialog öffnen
+  const seit = ich.eingestempelt_seit, m = seit.slice(0, 7);
+  try {
+    const d = await api("/api/ich/monat?monat=" + m);
+    const s = d.schichten.find(x => x.offen && x.start === seit) || d.schichten.find(x => x.offen);
+    nachtragDialog(s || null);
+  } catch (e) { meldung(e.message, true); }
+}
+async function dienstMelden(datum, code) {
+  try { await api("/api/ich/offener-dienst", { body: { datum, code } }); meldung("Danke! Die Leitung bestätigt noch"); laden(); }
+  catch (e) { meldung(e.message, true); }
+}
+async function dienstZurueck(id) {
+  try { await api(`/api/ich/offener-dienst/${id}/zurueck`, { body: {} }); meldung("Meldung zurückgezogen"); laden(); }
+  catch (e) { meldung(e.message, true); }
+}
+async function urlaubAenderung(id, antwort) {
+  try { await api(`/api/ich/urlaub-aenderung/${id}`, { body: { antwort } }); meldung(antwort === "ja" ? "Danke! Die Planung darf ändern" : "Danke – der Urlaub bleibt unverändert"); laden(); }
+  catch (e) { meldung(e.message, true); }
+}
+async function arbeitszeitAntwort(id, antwort) {
+  try { await api(`/api/ich/arbeitszeit/${id}`, { body: { antwort } }); meldung(antwort === "ja" ? "Danke! Die Planung darf dich einteilen" : "Danke – du wirst dafür nicht eingeteilt"); laden(); }
+  catch (e) { meldung(e.message, true); }
+}
+async function vertretungAntwort(id, antwort) {
+  try { await api(`/api/ich/vertretung/${id}`, { body: { antwort } }); meldung(antwort === "ja" ? "Danke! Die Leitung meldet sich" : "Danke für die Rückmeldung"); laden(); }
+  catch (e) { meldung(e.message, true); }
+}
+async function auNachreichen(id) {
+  if (!confirm("Dem Büro melden, dass der Arzt die AU jetzt ausgestellt hat?")) return;
+  try { await api(`/api/ich/antrag/${id}/au`, { body: {} }); meldung("Das Büro wurde informiert"); laden(); } catch (e) { meldung(e.message, true); }
+}
+
+async function ntZurueck(id) {
+  if (!confirm("Nachtrag zurückziehen?")) return;
+  try { await api(`/api/ich/nachtrag/${id}/zurueckziehen`, { body: {} }); laden(); } catch (e) { meldung(e.message, true); }
+}
+
+function kartenLink(lat, lon, text, genau) {   // Standort als Link: Karten-App des Handys, sonst OpenStreetMap
+  const la = (+lat).toFixed(5), lo = (+lon).toFixed(5);
+  const ua = navigator.userAgent;
+  let url = `https://www.openstreetmap.org/?mlat=${la}&mlon=${lo}#map=18/${la}/${lo}`;
+  if (/Android/i.test(ua)) url = `geo:${la},${lo}?q=${la},${lo}(Stempelort)`;                 // Standard-Karten-App
+  else if (/iPhone|iPad|iPod/i.test(ua)) url = `https://maps.apple.com/?ll=${la},${lo}&q=Stempelort`;   // Apple Karten
+  return `<a href="${url}" target="_blank" rel="noopener">📍 ${esc(text || la + ", " + lo)}</a>` + (genau ? ` (±${Math.round(genau)} m)` : "");
+}
+function ortZeigen(vorsatz) {
+  document.getElementById("ort").innerHTML = `${vorsatz} ${kartenLink(ort.lat, ort.lon, ortAdresse, ort.genauigkeit)}`;
+}
+function standort() {   // nur Hinweis – gesucht wird erst beim Stempeln
+  if (!ich || ich.ehemalig) return;
+  document.getElementById("ort").textContent = ich.standort_pflicht ?
+    "Der Standort wird erst beim Stempeln ermittelt und gespeichert." : "Der Standort wird beim Stempeln ermittelt, falls erlaubt.";
+}
+function ortHolen() {   // frischer Standort direkt beim Stempeln: erst GPS (15 s), sonst grobe Ortung (WLAN/Mobilfunk, größerer Umkreis)
+  const lesen = (genau, wartezeit, alter) => new Promise((ok, fehler) =>
+    navigator.geolocation.getCurrentPosition(ok, fehler, { enableHighAccuracy: genau, timeout: wartezeit, maximumAge: alter }));
+  return (async () => {
+    if (!navigator.geolocation) throw new Error("Standort ist auf diesem Gerät nicht verfügbar.");
+    let pos;
+    try { pos = await lesen(true, 15000, 30000); }
+    catch (err) {
+      if (err.code === 1) throw new Error("Standortzugriff ist nicht erlaubt. Bitte im Browser den Standort für das Portal erlauben (Schloss-Symbol neben der Adresse) und die Ortung am Handy einschalten.");
+      try { pos = await lesen(false, 15000, 300000); }   // kein GPS: grobe Ortung, auch bis 5 min alter Wert
+      catch (err2) { throw new Error(err2.code === 1 ? "Standortzugriff ist nicht erlaubt. Bitte den Standort für das Portal erlauben." : "Standort konnte nicht ermittelt werden. Bitte Ortung einschalten (am besten im Freien) und erneut versuchen."); }
+    }
+    const alt = ort;
+    ort = { lat: pos.coords.latitude, lon: pos.coords.longitude, genauigkeit: pos.coords.accuracy };
+    if (!alt || Math.abs(alt.lat - ort.lat) + Math.abs(alt.lon - ort.lon) > 0.001) ortAdresse = "";
+    return ort;
+  })();
+}
+async function stempeln(aktion) {
+  const btns = ["bAuto", "bPause", "bBereit"].map(id => document.getElementById(id));
+  btns.forEach(b => b.disabled = true);
+  try {
+    const el = document.getElementById("ort");
+    ort = null; ortAdresse = "";
+    if (ich && (ich.standort_pflicht || navigator.geolocation)) {
+      el.textContent = "Standort wird ermittelt …";
+      try { await ortHolen(); }
+      catch (e) {
+        ort = null;
+        if (ich.standort_pflicht) { el.textContent = e.message; meldung(e.message, true, 7000); throw null; }
+      }
+      if (ort && ich.geocoder) {
+        try { const r = await api(`/api/adresse?lat=${ort.lat}&lon=${ort.lon}`); if (r.adresse) ortAdresse = r.adresse; } catch (e) {}
+      }
+      if (ort) ortZeigen("Gespeichert:"); else el.textContent = "Ohne Standort gestempelt.";
+    }
+    const body = { aktion, ...(ort ? { ...ort, adresse: ortAdresse } : {}) };
+    const r = await api("/api/ich/stempeln", { body });
+    meldung(`${r.zeit} Uhr · ${ART_TEXT[r.art]} – ${r.text}`);
+  } catch (e) { if (e) meldung(e.message, true); }
+  try { await laden(); }
+  finally {   // Knopf nie gesperrt lassen – auch wenn das Neuladen scheitert (z. B. kurz kein Netz)
+    for (const a of btns) if (a.disabled && !(ich && ich.ehemalig)) a.disabled = false;
+  }
+}
+document.getElementById("bAuto").onclick = () => stempeln("auto");
+document.getElementById("bPause").onclick = () => stempeln("pause");
+document.getElementById("bBereit").onclick = () => stempeln(ich && ich.bereitschaft_seit ? "bereit_ende" : "bereit");
+
+// Antrag
+async function vorschau() {
+  const art = document.getElementById("aArt").value, von = document.getElementById("aVon").value, bis = document.getElementById("aBis").value;
+  document.getElementById("aKrank").classList.toggle("versteckt", art !== "krank");
+  const el = document.getElementById("aTage");
+  if (!von || !bis) { el.textContent = ""; return; }
+  try {
+    const r = await api(`/api/ich/antrag/vorschau?von=${von}&bis=${bis}&art=${encodeURIComponent(art)}`);
+    el.textContent = r.quelle.startsWith("woche") ? `${r.tage} Urlaubstage (${r.quelle === "woche6" ? "6-Tage-Woche Mo–Sa" : "5-Tage-Woche Mo–Fr"}, ohne Feiertage)` :
+      r.quelle === "dienstplan" ? `Betroffene Schichten laut Dienstplan: ${r.tage} (gezählt werden nur Tage, an denen du eingeplant bist)` : `${r.tage} Werktage (kein Dienstplan zugeordnet)`;
+    if (r.rest !== null && r.rest !== undefined) el.textContent += ` · Resturlaub ${r.jahr} (inkl. Jahresanspruch): ${zahl(r.rest)}, danach ${zahl(r.rest - r.tage_im_jahr)} Tage`;
+  } catch (e) { el.textContent = e.message; }
+}
+["aArt", "aVon", "aBis"].forEach(id => document.getElementById(id).addEventListener("change", vorschau));
+document.getElementById("aVon").addEventListener("change", e => { const b = document.getElementById("aBis"); if (!b.value || b.value < e.target.value) b.value = e.target.value; vorschau(); });
+// Mehrere Anträge auf einmal: Zeiträume sammeln, dann alle senden
+let aListe = [];
+function antragFormular(pflicht) {
+  const body = { art: document.getElementById("aArt").value, von: document.getElementById("aVon").value, bis: document.getElementById("aBis").value, bemerkung: document.getElementById("aBem").value };
+  if (!body.von && !body.bis && !pflicht) return null;
+  if (!body.von || !body.bis) throw new Error("Bitte Von und Bis angeben");
+  if (body.bis < body.von) throw new Error("„Bis“ liegt vor „Von“");
+  if (body.art === "krank") { body.au = document.getElementById("aAu").value; if (!body.au) throw new Error("Bitte angeben, ob eine AU vom Arzt vorliegt"); }
+  return body;
+}
+function antragLeeren() {
+  ["aVon", "aBis", "aBem", "aAu"].forEach(id => document.getElementById(id).value = "");
+  document.getElementById("aTage").textContent = "";
+}
+function antragListe() {
+  const sel = document.getElementById("aArt"), name = a => ([...sel.options].find(o => o.value === a.art) || {}).text || a.art;
+  const d = iso => new Date(iso).toLocaleDateString("de-DE");
+  document.getElementById("aListe").innerHTML = aListe.length ? `<label>Zum Senden vorgemerkt</label>` + aListe.map((a, i) =>
+    `<div class="antrag"><span>${esc(name(a))} ${d(a.von)} – ${d(a.bis)}${a.bemerkung ? " · " + esc(a.bemerkung) : ""}</span><button class="lnk" onclick="aListe.splice(${i},1);antragListe()">entfernen</button></div>`).join("") : "";
+  document.getElementById("aSenden").textContent = aListe.length ? "Alle Anträge senden" : "Antrag senden";
+}
+document.getElementById("aHinzu").onclick = () => {
+  try { aListe.push(antragFormular(true)); antragLeeren(); antragListe(); meldung("Vorgemerkt – nächsten Zeitraum eintragen"); }
+  catch (e) { meldung(e.message, true); }
+};
+document.getElementById("aSenden").onclick = async () => {
+  try { const b = antragFormular(!aListe.length); if (b) aListe.push(b); } catch (e) { meldung(e.message, true); return; }
+  antragLeeren();
+  let n = 0;
+  try { while (aListe.length) { await api("/api/ich/antrag", { body: aListe[0] }); aListe.shift(); n++; } meldung(n > 1 ? `${n} Anträge gesendet` : "Antrag gesendet"); }
+  catch (e) { meldung((n ? `${n} gesendet. ` : "") + "Nicht gesendet: " + e.message, true, 6000); }
+  antragListe(); laden();
+};
+
+// Monat
+document.getElementById("mMonat").value = monatHeute();
+document.getElementById("mMonat").onchange = monatLaden;
+let monatDaten = null;
+function stempelOrte(x) {   // Stempelorte der Buchungen (werden nach der Aufbewahrungsfrist gelöscht)
+  const z = x.verlauf.filter(v => v.lat !== null && v.lat !== undefined && v.lon !== null && v.lon !== undefined)
+    .map(v => `<br><span class="klein">${esc(v.zeit)} ${esc(ART_TEXT[v.art])}: ${kartenLink(v.lat, v.lon, v.adresse, v.genauigkeit)}</span>`);
+  return z.join("");
+}
+async function monatLaden() {
+  try {
+    const d = await api("/api/ich/monat?monat=" + document.getElementById("mMonat").value), s = d.summe;
+    monatDaten = d;
+    document.getElementById("mIst").textContent = hm(s.ist) + " h";
+    document.getElementById("mNacht").textContent = hm(s.nacht) + " h";
+    document.getElementById("mSoFe").textContent = hm(s.sonntag) + " / " + hm(s.feiertag);
+    document.getElementById("mBereit").textContent = hm(s.bereitschaft || 0) + " h";
+    const offen = new Set((d.nachtraege_offen || []).flatMap(n => n.ersetzt));
+    document.getElementById("mNachtrag").classList.toggle("versteckt", d.abgeschlossen);
+    document.getElementById("mInfo").textContent = d.abgeschlossen ? "Der Monat ist abgeschlossen – Änderungen nur noch über die Leitung." :
+      "Stempeln vergessen oder falsch gestempelt? „Zeit nachtragen“ bzw. „Ändern“ (dort auch löschen) – die Leitung bestätigt den Nachtrag, dann zählt er.";
+    document.getElementById("mSchichten").innerHTML = d.schichten.map((x, i) => {
+      const bis = x.offen ? "<b class='hinweis'>offen</b>" : (datumKurz(x.ende) !== datumKurz(x.start) ? datumKurz(x.ende) + " " : "") + uhr(x.ende);
+      const knopf = d.abgeschlossen ? "" : x.nur_bereitschaft ? "" : x.ids.some(id => offen.has(id)) ? `<span class="klein s-offen">Nachtrag offen</span>` : `<button class="zweit" onclick="nachtragDialog(monatDaten.schichten[${i}])">Ändern</button>`;
+      return `<div class="schichtzeile"><span>${datumKurz(x.start)} ${uhr(x.start)} – ${bis}<br><span class="klein">${hm(x.werte.arbeit)} h${x.werte.bereitschaft ? " · davon Bereitschaft " + hm(x.werte.bereitschaft) + " h" : ""}${x.verlauf.some(v => !["web", "unterweisung"].includes(v.quelle)) ? " · nachgetragen" : ""}</span>${x.hinweise.length ? `<br><span class="hinweis">${esc(x.hinweise.join(" · "))}</span>` : ""}${stempelOrte(x)}</span>${knopf}</div>`;
+    }).join("") + (d.nachtraege_offen || []).filter(n => !n.ersetzt.length && n.kommen.slice(0, 7) === document.getElementById("mMonat").value).map(n =>
+      `<div class="schichtzeile"><span>${datumKurz(n.kommen)} ${uhr(n.kommen)} – ${uhr(n.gehen)}<br><span class="klein">nachgetragen, wartet auf Bestätigung</span></span></div>`).join("")
+      || `<p class="klein">Keine Zeiten</p>`;
+  } catch (e) { meldung(e.message, true); }
+}
+
+// Nachtrag: neue Schicht oder bestehende ändern (s = Schicht aus „Mein Monat“)
+let ntErsetzt = [], ntAlle = [];
+function nachtragDialog(s) {
+  ntErsetzt = s ? s.ids : [];
+  ntAlle = s ? s.alle_ids : [];
+  document.getElementById("ntLoeschenZeile").classList.toggle("versteckt", !s);
+  document.getElementById("ntTitel").textContent = s ? "Schicht ändern" : "Zeit nachtragen";
+  document.getElementById("ntBisher").textContent = s ? `Bisher: ${datumKurz(s.start)} ${uhr(s.start)} – ${s.offen ? "offen (kein Gehen)" : uhr(s.ende)}` : "Für eine Schicht, in der du gar nicht gestempelt hast.";
+  const m = document.getElementById("mMonat").value;
+  document.getElementById("ntKommen").value = s ? lokalFeld(s.start) : "";
+  document.getElementById("ntGehen").value = s && s.ende && !s.offen ? lokalFeld(s.ende) : "";
+  if (!s) { const heute = lokalFeld(new Date().toISOString()).slice(0, 10); document.getElementById("ntKommen").value = (heute.slice(0, 7) === m ? heute : m + "-01") + "T06:00"; }
+  document.getElementById("ntGrund").value = s && s.offen ? "Ausstempeln vergessen" : "";
+  ntDauer();
+  dlgNt.showModal();
+}
+function ntDauer() {
+  const a = document.getElementById("ntKommen").value, b = document.getElementById("ntGehen").value, el = document.getElementById("ntDauer");
+  el.textContent = a && b ? (new Date(b) > new Date(a) ? "Dauer: " + hm((new Date(b) - new Date(a)) / 60000) + " h" : "„Gehen“ muss nach „Kommen“ liegen") : "";
+}
+document.getElementById("ntKommen").addEventListener("change", e => {   // Gehen am selben Tag vorschlagen
+  const g = document.getElementById("ntGehen");
+  if (!g.value && e.target.value) g.value = e.target.value.slice(0, 11) + String(Math.min(23, +e.target.value.slice(11, 13) + 8)).padStart(2, "0") + e.target.value.slice(13);
+  ntDauer();
+});
+document.getElementById("ntGehen").addEventListener("change", ntDauer);
+document.getElementById("mNachtrag").onclick = () => nachtragDialog(null);
+document.getElementById("ntLoeschen").onclick = async () => {   // z. B. aus Versehen gestempelt – die Leitung bestätigt
+  const grund = prompt("Schicht löschen – Grund (z. B. „aus Versehen gestempelt“):", document.getElementById("ntGrund").value || "");
+  if (!grund) return;
+  try { await api("/api/ich/nachtrag", { body: { loeschen: true, ersetzt: ntAlle, grund } }); dlgNt.close(); meldung("Löschen beantragt – die Leitung bestätigt es"); monatLaden(); laden(); }
+  catch (e) { meldung(e.message, true); }
+};
+document.getElementById("ntSenden").onclick = async () => {
+  const body = { kommen: document.getElementById("ntKommen").value, gehen: document.getElementById("ntGehen").value, grund: document.getElementById("ntGrund").value, ersetzt: ntErsetzt };
+  if (!body.kommen || !body.gehen) { meldung("Bitte Kommen und Gehen angeben", true); return; }
+  body.kommen = utcAusFeld(body.kommen); body.gehen = utcAusFeld(body.gehen);
+  try { await api("/api/ich/nachtrag", { body }); dlgNt.close(); meldung("Nachtrag gesendet – die Leitung bestätigt ihn"); monatLaden(); laden(); }
+  catch (e) { meldung(e.message, true); }
+};
+
+// Passwort ändern
+document.getElementById("bZugang").onclick = () => {
+  ["pwAlt", "pwNeu", "pwNeu2", "pwCode"].forEach(id => document.getElementById(id).value = "");
+  document.getElementById("pwBenutzer").value = (ich && ich.benutzer) || "";
+  api("/api/ich/unterlagen").then(d => { document.getElementById("pwPrivat").value = d.email_privat || ""; document.getElementById("pwEmail").value = d.email || ""; }).catch(() => {});
+  dlgPw.showModal();
+};
+document.getElementById("pwPrivatSp").onclick = async () => {
+  const body = { email_privat: document.getElementById("pwPrivat").value }, e = document.getElementById("pwEmail").value.trim();
+  if (e) body.email = e;   // leeres Feld = unverändert (Benachrichtigungen brauchen eine Adresse)
+  try { await api("/api/ich/zugang", { body }); meldung("E-Mail-Adressen gespeichert"); }
+  catch (e) { meldung(e.message, true); }
+};
+document.getElementById("pwSpeichern").onclick = async () => {
+  const v = id => document.getElementById(id).value;
+  try { await api("/api/ich/passwort", { body: { alt: v("pwAlt"), neu: v("pwNeu"), neu2: v("pwNeu2"), code: v("pwCode") } }); dlgPw.close(); meldung("Passwort geändert"); }
+  catch (e) { meldung(e.message, true); }
+};
+
+// Link aus der Erinnerungs-Mail (?plan=kommen|gehen): Dienstplan-Zeit anzeigen und auf Wunsch direkt übernehmen
+async function planLink() {
+  const a = new URLSearchParams(location.search).get("plan");
+  if (!a) return;
+  history.replaceState(null, "", location.pathname);
+  try {
+    const v = await api("/api/ich/plan-stempeln?aktion=" + encodeURIComponent(a));
+    if (!confirm(`${v.text}\n\nMit dieser Zeit ${v.art === "kommen" ? "einstempeln" : "ausstempeln"}? Sie zählt sofort, die Leitung muss nichts bestätigen.`)) return;
+    const r = await api("/api/ich/plan-stempeln", { body: { aktion: a } });
+    meldung(`${r.uhr} Uhr gebucht`);
+    await laden();
+  } catch (e) { meldung(e.message, true, 7000); }
+}
+laden().then(() => {
+  if (ich && ich.ehemalig) return;
+  standort();
+  unterlagenLaden();   // für die „neu“-Marken
+  let t = new URLSearchParams(location.search).get("tab");   // Link aus der Mail zur Unterweisung
+  if (t) history.replaceState(null, "", location.pathname);
+  else try { t = sessionStorage.getItem("tab"); } catch (e) {}
+  if (t && TABS.includes(t) && t !== "stempeln" && (t !== "unterweisung" || (ich && ich.unterweisung))) tab(t);
+  planLink();
+});
+setInterval(dauer, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { laden(); } });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+</script>
+</body>
+</html>

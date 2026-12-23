@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1F4E79">
+<meta name="referrer" content="no-referrer">
+<title>Portal Wachdienst Zugang einrichten</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  main { max-width: 480px; margin: 20px auto; padding: 0 16px 40px; }
+  .schritt { display: flex; gap: 10px; align-items: baseline; margin-top: 6px; }
+  .nr { flex: 0 0 26px; height: 26px; border-radius: 50%; background: var(--blau); color: #fff; display: grid; place-items: center; font-weight: 600; font-size: 14px; }
+  .qr { display: flex; justify-content: center; margin: 12px 0 6px; }
+  .qr svg { width: 240px; max-width: 80vw; height: auto; display: block; background: #fff; border-radius: 8px; shape-rendering: crispEdges; }
+  .geheim { font-family: ui-monospace, Consolas, monospace; font-size: 15px; background: var(--weich); padding: 8px 10px; border-radius: 8px; word-break: break-all; user-select: all; }
+  #code { letter-spacing: .3em; font-size: 20px; text-align: center; }
+  .fehlertext { color: var(--rot); font-size: 14px; min-height: 20px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="kopf"><h1>Portal Wachdienst · Zugang einrichten</h1></div>
+<main>
+  <div class="karte" id="laden">Link wird geprüft …</div>
+  <div class="karte versteckt" id="ungueltig"><h2>Link ungültig</h2><p id="ungueltigText"></p><p><a href="/auth/login">Zur Anmeldung</a></p></div>
+
+  <form class="versteckt" id="f">
+    <div class="karte">
+      <h2 id="hallo"></h2>
+      <p class="klein">Dein Benutzername: <b id="benutzer"></b></p>
+      <input type="text" id="benutzerFeld" autocomplete="username" hidden>
+      <div class="schritt"><span class="nr">1</span><div><b>Authenticator-App einrichten</b><br>
+        <span class="klein">Installiere auf deinem Handy eine Authenticator-App (z. B. Google Authenticator, Microsoft Authenticator oder 2FAS), tippe dort auf „+“ und scanne diesen Code:</span></div></div>
+      <div class="qr" id="qr"></div>
+      <p class="klein" style="text-align:center"><a id="uri" href="#">Auf diesem Handy öffnen</a> · <a href="#" id="zeigeGeheim">Code zum Abtippen anzeigen</a></p>
+      <div class="geheim versteckt" id="geheim"></div>
+    </div>
+    <div class="karte">
+      <div class="schritt"><span class="nr">2</span><div><b>Passwort festlegen</b><br><span class="klein" id="pwHinweis"></span></div></div>
+      <label for="pw1">Neues Passwort</label><input id="pw1" type="password" autocomplete="new-password" required>
+      <label for="pw2">Passwort wiederholen</label><input id="pw2" type="password" autocomplete="new-password" required>
+    </div>
+    <div class="karte">
+      <div class="schritt"><span class="nr">3</span><div><b>Code bestätigen</b><br><span class="klein">Gib den 6-stelligen Code ein, den die App jetzt anzeigt.</span></div></div>
+      <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required placeholder="123456" style="margin-top:10px">
+      <button id="los" style="margin-top:14px;width:100%">Zugang einrichten</button>
+      <div class="fehlertext" id="fehler" role="alert"></div>
+      <p class="klein">Bei jeder Anmeldung brauchst du künftig Benutzername, Passwort und den Code aus der App. Neues Handy? Dann bei der Leitung einen neuen Link anfordern.</p>
+    </div>
+  </form>
+  <p class="klein" style="text-align:center">Bitte lies vor der Einrichtung die <a href="/datenschutz" target="_blank">Datenschutzerklärung</a>.</p>
+</main>
+<script>
+const token = location.pathname.split("/").pop();
+const $ = id => document.getElementById(id);
+(async () => {
+  const r = await fetch("/api/einladung/" + encodeURIComponent(token), { credentials: "same-origin" });
+  const d = await r.json().catch(() => ({}));
+  $("laden").classList.add("versteckt");
+  if (!r.ok) { $("ungueltig").classList.remove("versteckt"); $("ungueltigText").textContent = d.fehler || "Der Link ist ungültig."; return; }
+  $("f").classList.remove("versteckt");
+  $("hallo").textContent = (d.neu ? "Willkommen, " : "Zugang neu einrichten, ") + d.name;
+  $("benutzer").textContent = d.benutzer; $("benutzerFeld").value = d.benutzer;
+  $("qr").innerHTML = d.qr;
+  $("uri").href = d.uri;
+  $("geheim").textContent = d.geheim;
+  $("pwHinweis").textContent = `Mindestens ${d.min} Zeichen. Am besten ein Satz oder mehrere Wörter, die du dir merken kannst.`;
+})();
+$("zeigeGeheim").onclick = e => { e.preventDefault(); $("geheim").classList.toggle("versteckt"); };
+$("f").onsubmit = async ev => {
+  ev.preventDefault();
+  const btn = $("los"); btn.disabled = true; $("fehler").textContent = "";
+  try {
+    const r = await fetch("/api/einladung/" + encodeURIComponent(token), { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ passwort: $("pw1").value, passwort2: $("pw2").value, code: $("code").value }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.fehler || "Fehler");
+    location.href = d.ziel || "/";
+  } catch (e) { $("fehler").textContent = e.message; } finally { btn.disabled = false; }
+};
+</script>
+</body>
+</html>
