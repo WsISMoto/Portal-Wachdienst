@@ -44,7 +44,7 @@ function zahl(x) { return String(Math.round((x || 0) * 100) / 100).replace(".", 
 function utcAusFeld(v) { return v ? new Date(v).toISOString() : v; }   // Feldwert (Ortszeit des Geräts) → UTC
 function lokalFeld(iso) { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
 function monatHeute() { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
-// Linien-Icons (lucide, MIT) statt Emoji
+// Linien-Icons statt Emoji: Lucide (ISC, teilweise MIT/Feather), Lizenztext in lucide-lizenz.txt
 const ICON = {
   anhang: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
   datei: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',

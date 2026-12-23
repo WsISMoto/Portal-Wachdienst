@@ -20,4 +20,12 @@ Die Lizenz dieses Projekts gilt nicht für die folgenden Bestandteile. Für sie 
 | [Python](https://www.python.org/) (Docker-Image) | PSF License |
 | [PostgreSQL](https://www.postgresql.org/) (Docker-Image) | PostgreSQL License |
 
+## Im Repository enthalten
+
+| Bestandteil | Lizenz | Rechteinhaber |
+|---|---|---|
+| [Lucide](https://github.com/lucide-icons/lucide) (Linien-Icons in `app/static/common.js`) | ISC, teilweise MIT | Lucide Icons and Contributors, Cole Bemis (Feather) |
+
+Lizenztext: [app/static/lucide-lizenz.txt](app/static/lucide-lizenz.txt)
+
 Karten-Links führen zu [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap-Mitwirkende.
